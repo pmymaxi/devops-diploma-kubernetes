@@ -1,0 +1,71 @@
+---
+controller:
+  image:
+    repository: jenkins/jenkins
+    tag: "2.580.3-jdk25"
+    pullPolicy: IfNotPresent
+
+  replicas: 1
+
+  # Builds must run on Kubernetes agents, not on the controller.
+  numExecutors: 0
+
+  serviceType: ClusterIP
+  servicePort: 8080
+  targetPort: 8080
+
+  # Jenkins is exposed through Traefik under /jenkins.
+  jenkinsUriPrefix: /jenkins
+
+  ingress:
+    enabled: false
+
+  # Credentials are provided by an independently managed K8s Secret.
+  admin:
+    createSecret: false
+    existingSecret: jenkins-admin
+    userKey: jenkins-admin-user
+    passwordKey: jenkins-admin-password
+
+  # PV is constrained to worker-01 / ru-central1-d.
+  nodeSelector:
+    kubernetes.io/hostname: worker-01
+
+  resources:
+    requests:
+      cpu: 300m
+      memory: 768Mi
+    limits:
+      cpu: "1000m"
+      memory: 1536Mi
+
+  installPlugins:
+    - kubernetes:4560.vc25b_83890c34
+    - workflow-aggregator:608.v67378e9d3db_1
+    - git:5.11.0
+    - configuration-as-code:2147.v8a_8d38668c72
+
+  installLatestPlugins: false
+  installLatestSpecifiedPlugins: false
+  initializeOnce: true
+
+agent:
+  enabled: true
+  containerCap: 2
+
+  image:
+    repository: jenkins/inbound-agent
+    tag: "3395.v6e5377b_0fb_3c-5-jdk25"
+
+  resources:
+    requests:
+      cpu: 512m
+      memory: 512Mi
+    limits:
+      cpu: 512m
+      memory: 512Mi
+
+persistence:
+  enabled: true
+  existingClaim: jenkins-home
+  accessMode: ReadWriteOnce

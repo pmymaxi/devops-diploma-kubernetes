@@ -1,0 +1,52 @@
+
+# Python virtual environment
+.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.retry
+
+# Generated inventory
+ansible/inventory/generated/
+
+# Local credentials
+ansible/inventory/yandex/credentials/
+**/*.creds
+**/.vault_pass
+**/vault-password-file
+
+# Kubernetes credentials
+**/*kubeconfig*
+**/kubeconfig
+**/sa-key*.json
+**/*service-account-key*.json
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Local keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+
+# Terraform artifacts
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+
+# Ansible temporary files
+*.retry
+*.log
+/ansible/inventory/yandex/inventory.ini
+/ansible/inventory/yandex/nat.ini
+
+# Local Ansible runtime
+.ansible/

@@ -1,0 +1,101 @@
+---
+- name: Configure NAT Gateway egress masquerading
+  hosts: nat
+  become: true
+  gather_facts: true
+
+  vars:
+    nat_vpc_cidr: "{{ vpc_cidr }}"
+    nat_interface: "{{ ansible_default_ipv4.interface }}"
+
+  tasks:
+    - name: Verify NAT Gateway identity and parameters
+      ansible.builtin.assert:
+        that:
+          - ansible_default_ipv4.address == nat_private_ip
+          - nat_vpc_cidr | length > 0
+          - nat_interface | length > 0
+        fail_msg: "NAT Gateway identity or network parameters are incorrect."
+
+    - name: Add scoped MASQUERADE rule
+      ansible.builtin.iptables:
+        table: nat
+        chain: POSTROUTING
+        source: "{{ nat_vpc_cidr }}"
+        destination: "!{{ nat_vpc_cidr }}"
+        out_interface: "{{ nat_interface }}"
+        jump: MASQUERADE
+        action: insert
+        state: present
+        wait: 5
+      notify: Save iptables rules
+
+    - name: Remove unrestricted MASQUERADE rule
+      ansible.builtin.iptables:
+        table: nat
+        chain: POSTROUTING
+        out_interface: "{{ nat_interface }}"
+        jump: MASQUERADE
+        state: absent
+        wait: 5
+      notify: Save iptables rules
+
+    - name: Save changed rules before verification
+      ansible.builtin.meta: flush_handlers
+
+    - name: Verify scoped MASQUERADE rule
+      ansible.builtin.command:
+        argv:
+          - iptables
+          - -t
+          - nat
+          - -C
+          - POSTROUTING
+          - -s
+          - "{{ nat_vpc_cidr }}"
+          - "!"
+          - -d
+          - "{{ nat_vpc_cidr }}"
+          - -o
+          - "{{ nat_interface }}"
+          - -j
+          - MASQUERADE
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Check unrestricted MASQUERADE rule is absent
+      ansible.builtin.command:
+        argv:
+          - iptables
+          - -t
+          - nat
+          - -C
+          - POSTROUTING
+          - -o
+          - "{{ nat_interface }}"
+          - -j
+          - MASQUERADE
+      register: unrestricted_rule
+      changed_when: false
+      failed_when: unrestricted_rule.rc != 1
+      when: not ansible_check_mode
+
+    - name: Verify persistent MASQUERADE rule
+      ansible.builtin.command:
+        argv:
+          - grep
+          - -F
+          - --
+          - "-A POSTROUTING -s {{ nat_vpc_cidr }} ! -d {{ nat_vpc_cidr }} -o {{ nat_interface }} -j MASQUERADE"
+          - /etc/iptables/rules.v4
+      changed_when: false
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Save iptables rules
+      ansible.builtin.command:
+        argv:
+          - netfilter-persistent
+          - save
+      changed_when: true
+      when: not ansible_check_mode

@@ -1,0 +1,115 @@
+---
+- name: Check Terraform Foundation directory
+  ansible.builtin.stat:
+    path: "{{ monitoring_terraform_dir }}"
+  register: monitoring_terraform_dir_stat
+
+- name: Validate Terraform Foundation directory
+  ansible.builtin.assert:
+    that:
+      - monitoring_terraform_dir_stat.stat.exists
+      - monitoring_terraform_dir_stat.stat.isdir
+    fail_msg: "Terraform Foundation directory does not exist."
+
+- name: Read Terraform Foundation outputs
+  ansible.builtin.command:
+    argv:
+      - "{{ monitoring_terraform_binary }}"
+      - "-chdir={{ monitoring_terraform_dir }}"
+      - output
+      - -json
+  register: monitoring_terraform_outputs_raw
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Parse Terraform outputs
+  ansible.builtin.set_fact:
+    monitoring_terraform_outputs: >-
+      {{ monitoring_terraform_outputs_raw.stdout | from_json }}
+  no_log: true
+
+- name: Validate public IP Terraform output
+  ansible.builtin.assert:
+    that:
+      - monitoring_public_ip_output in monitoring_terraform_outputs
+      - monitoring_terraform_outputs[monitoring_public_ip_output].value | length > 0
+    fail_msg: "Terraform public IP output is missing."
+
+- name: Set Grafana public domain
+  ansible.builtin.set_fact:
+    monitoring_grafana_domain: >-
+      {{ monitoring_terraform_outputs[monitoring_public_ip_output].value }}
+  no_log: true
+
+- name: Configure Prometheus Community Helm repository
+  kubernetes.core.helm_repository:
+    repo_name: "{{ monitoring_chart_repo_name }}"
+    repo_url: "{{ monitoring_chart_repo_url }}"
+    repo_state: present
+    force_update: false
+    binary_path: helm
+
+- name: Install or upgrade Monitoring Helm release
+  kubernetes.core.helm:
+    name: "{{ monitoring_release_name }}"
+    chart_ref: "{{ monitoring_chart_ref }}"
+    chart_version: "{{ monitoring_chart_version }}"
+    release_namespace: "{{ monitoring_namespace }}"
+    release_state: present
+    create_namespace: true
+    values_files:
+      - "{{ monitoring_values_file }}"
+    values:
+      grafana:
+        "grafana.ini":
+          server:
+            domain: "{{ monitoring_grafana_domain }}"
+    reset_values: true
+    kubeconfig: "{{ monitoring_kubeconfig }}"
+    binary_path: helm
+    update_repo_cache: true
+    wait: true
+    timeout: "{{ monitoring_install_timeout }}"
+    atomic: true
+  register: monitoring_helm_result
+  no_log: true
+
+- name: Read Monitoring workloads
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: "{{ item.kind }}"
+    name: "{{ item.name }}"
+    namespace: "{{ monitoring_namespace }}"
+    kubeconfig: "{{ monitoring_kubeconfig }}"
+  loop: "{{ monitoring_workloads }}"
+  loop_control:
+    label: "{{ item.kind }}/{{ item.name }}"
+  register: monitoring_workloads_info
+
+- name: Validate Monitoring workload readiness
+  ansible.builtin.assert:
+    that:
+      - item.resources | length == 1
+      - >-
+        (
+          item.resources[0].status.readyReplicas
+          | default(item.resources[0].status.numberReady | default(0))
+          | int
+        ) >= (
+          item.resources[0].spec.replicas
+          | default(item.resources[0].status.desiredNumberScheduled | default(1))
+          | int
+        )
+    fail_msg: "Monitoring workload is not ready: {{ item.item.name }}"
+  loop: "{{ monitoring_workloads_info.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Report Monitoring installation
+  ansible.builtin.debug:
+    msg:
+      - "Helm release: {{ monitoring_release_name }}"
+      - "Chart version: {{ monitoring_chart_version }}"
+      - "Namespace: {{ monitoring_namespace }}"
+      - "Grafana URL: http://{{ monitoring_grafana_domain }}/grafana/"

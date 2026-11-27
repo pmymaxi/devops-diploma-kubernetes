@@ -1,0 +1,17 @@
+---
+- name: Check private connectivity between Kubernetes nodes
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: Check SSH port on peer nodes using private IP
+      ansible.builtin.wait_for:
+        host: "{{ hostvars[item]['ip'] }}"
+        port: "{{ hostvars[item]['ansible_port'] | default(22) }}"
+        state: started
+        connect_timeout: 3
+        timeout: 10
+      loop: "{{ groups['all'] | difference([inventory_hostname]) | sort }}"
+      loop_control:
+        label: "{{ item }} ({{ hostvars[item]['ip'] }})"
+      changed_when: false

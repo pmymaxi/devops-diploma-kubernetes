@@ -1,0 +1,88 @@
+---
+- name: Check Terraform Foundation directory
+  ansible.builtin.stat:
+    path: "{{ csi_terraform_dir }}"
+  register: csi_terraform_dir_stat
+
+- name: Validate Terraform Foundation directory
+  ansible.builtin.assert:
+    that:
+      - csi_terraform_dir_stat.stat.exists
+      - csi_terraform_dir_stat.stat.isdir
+    fail_msg: "Terraform Foundation directory does not exist: {{ csi_terraform_dir }}"
+
+- name: Read Terraform Foundation outputs
+  ansible.builtin.command:
+    argv:
+      - "{{ csi_terraform_binary }}"
+      - "-chdir={{ csi_terraform_dir }}"
+      - output
+      - -json
+  register: csi_terraform_outputs_raw
+  changed_when: false
+  check_mode: false
+
+- name: Parse Terraform outputs
+  ansible.builtin.set_fact:
+    csi_terraform_outputs: "{{ csi_terraform_outputs_raw.stdout | from_json }}"
+
+- name: Validate required Terraform outputs
+  ansible.builtin.assert:
+    that:
+      - csi_terraform_output_names.folder_id in csi_terraform_outputs
+      - csi_terraform_output_names.service_account_id in csi_terraform_outputs
+      - csi_terraform_output_names.lockbox_secret_id in csi_terraform_outputs
+      - csi_terraform_output_names.key_metadata in csi_terraform_outputs
+    fail_msg: "One or more required CSI Terraform outputs are missing."
+
+- name: Extract CSI configuration from Terraform outputs
+  ansible.builtin.set_fact:
+    csi_folder_id: "{{ csi_terraform_outputs[csi_terraform_output_names.folder_id].value }}"
+    csi_service_account_id: "{{ csi_terraform_outputs[csi_terraform_output_names.service_account_id].value }}"
+    csi_lockbox_secret_id: "{{ csi_terraform_outputs[csi_terraform_output_names.lockbox_secret_id].value }}"
+    csi_key_metadata: "{{ csi_terraform_outputs[csi_terraform_output_names.key_metadata].value }}"
+
+- name: Validate CSI Terraform metadata
+  ansible.builtin.assert:
+    that:
+      - csi_folder_id | length > 0
+      - csi_service_account_id | length > 0
+      - csi_lockbox_secret_id | length > 0
+      - csi_key_metadata.service_account_id == csi_service_account_id
+      - csi_key_metadata.id | length > 0
+      - csi_key_metadata.public_key | length > 0
+    fail_msg: "CSI Terraform output metadata is incomplete or inconsistent."
+
+- name: Check Yandex Cloud CLI
+  ansible.builtin.command:
+    argv:
+      - "{{ csi_yc_binary }}"
+      - --version
+  changed_when: false
+  check_mode: false
+
+- name: Check kubeconfig file
+  ansible.builtin.stat:
+    path: "{{ csi_kubeconfig }}"
+  register: csi_kubeconfig_stat
+
+- name: Validate kubeconfig
+  ansible.builtin.assert:
+    that:
+      - csi_kubeconfig_stat.stat.exists
+      - csi_kubeconfig_stat.stat.isreg
+    fail_msg: "Kubernetes kubeconfig not found: {{ csi_kubeconfig }}"
+
+- name: Check Kubernetes API connectivity
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Namespace
+    name: kube-system
+    kubeconfig: "{{ csi_kubeconfig }}"
+  register: csi_kube_system_namespace
+
+- name: Validate Kubernetes API connectivity
+  ansible.builtin.assert:
+    that:
+      - csi_kube_system_namespace.resources | length == 1
+    fail_msg: "Cannot find kube-system namespace through Kubernetes API."

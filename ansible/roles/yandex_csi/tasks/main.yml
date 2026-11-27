@@ -1,0 +1,12 @@
+---
+- name: Validate deployment prerequisites
+  ansible.builtin.import_tasks: prerequisites.yml
+
+- name: Retrieve CSI credentials and reconcile Kubernetes configuration
+  ansible.builtin.import_tasks: credentials.yml
+
+- name: Deploy Yandex Cloud CSI Driver
+  ansible.builtin.import_tasks: deploy.yml
+
+- name: Configure persistent storage
+  ansible.builtin.import_tasks: storage.yml

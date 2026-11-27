@@ -1,0 +1,76 @@
+---
+- name: Configure Traefik Helm repository
+  kubernetes.core.helm_repository:
+    repo_name: "{{ traefik_chart_repo_name }}"
+    repo_url: "{{ traefik_chart_repo_url }}"
+    repo_state: present
+    force_update: false
+    binary_path: helm
+
+- name: Install or upgrade Traefik Helm release
+  kubernetes.core.helm:
+    name: "{{ traefik_release_name }}"
+    chart_ref: "{{ traefik_chart_ref }}"
+    chart_version: "{{ traefik_chart_version }}"
+    release_namespace: "{{ traefik_namespace }}"
+    release_state: present
+    create_namespace: true
+    values_files:
+      - "{{ traefik_values_file }}"
+    reset_values: true
+    kubeconfig: "{{ traefik_kubeconfig }}"
+    binary_path: helm
+    update_repo_cache: true
+    wait: true
+    timeout: "{{ traefik_install_timeout }}"
+    atomic: true
+  register: traefik_helm_result
+
+- name: Read Traefik Deployment
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: Deployment
+    name: traefik
+    namespace: "{{ traefik_namespace }}"
+    kubeconfig: "{{ traefik_kubeconfig }}"
+  register: traefik_deployment_info
+
+- name: Validate Traefik Deployment
+  ansible.builtin.assert:
+    that:
+      - traefik_deployment_info.resources | length == 1
+      - traefik_deployment_info.resources[0].status.readyReplicas | default(0) | int == traefik_expected_replicas
+    fail_msg: "Traefik Deployment is not ready."
+
+- name: Read Traefik Service
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Service
+    name: traefik
+    namespace: "{{ traefik_namespace }}"
+    kubeconfig: "{{ traefik_kubeconfig }}"
+  register: traefik_service_info
+
+- name: Validate Traefik NodePort Service
+  ansible.builtin.assert:
+    that:
+      - traefik_service_info.resources | length == 1
+      - traefik_service_info.resources[0].spec.type == "NodePort"
+      - traefik_expected_nodeport in
+        (
+          traefik_service_info.resources[0].spec.ports
+          | selectattr('nodePort', 'defined')
+          | map(attribute='nodePort')
+          | list
+        )
+      - traefik_service_info.resources[0].spec.externalTrafficPolicy == "Local"
+    fail_msg: "Traefik Service does not match the expected NodePort configuration."
+
+- name: Report Traefik installation
+  ansible.builtin.debug:
+    msg:
+      - "Helm release: {{ traefik_release_name }}"
+      - "Chart version: {{ traefik_chart_version }}"
+      - "Namespace: {{ traefik_namespace }}"
+      - "Replicas: {{ traefik_expected_replicas }}"
+      - "NodePort: {{ traefik_expected_nodeport }}"

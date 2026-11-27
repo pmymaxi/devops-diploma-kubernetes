@@ -1,0 +1,65 @@
+---
+# Upstream Yandex Cloud CSI Driver
+csi_driver_version: "v1.3.0"
+csi_driver_git_commit: "c2b7668ab8c2eeb69af2101b3107ee3f85316c61"
+
+# Kubernetes resources
+csi_driver_namespace: kube-system
+csi_driver_name: disk-csi-driver.mks.ycloud.io
+csi_controller_name: yc-csi-controller
+csi_node_name: yc-csi-node
+
+# Kubernetes credentials
+csi_driver_secret_name: yc-csi-sa-key
+csi_driver_secret_key: sa-key.json
+
+csi_driver_configmap_name: yc-csi-config
+csi_driver_folder_id_key: folderId
+
+# Terraform Foundation
+csi_terraform_binary: terraform
+csi_terraform_dir: >-
+  {{ lookup('env', 'TF_FOUNDATION_DIR') |
+     default(role_path ~ '/../../../../01-infrastructure/bootstrap/foundation', true) }}
+
+csi_terraform_output_names:
+  folder_id: folder_id
+  service_account_id: k8s_csi_driver_service_account_id
+  lockbox_secret_id: k8s_csi_driver_lockbox_secret_id
+  key_metadata: k8s_csi_driver_key_metadata
+
+# Yandex Cloud CLI and Lockbox
+csi_yc_binary: yc
+csi_yc_profile: ""
+csi_lockbox_private_key_entry: private_key
+
+# Kubernetes API connection
+csi_kubeconfig: >-
+  {{ lookup('env', 'KUBECONFIG') |
+     default(lookup('env', 'HOME') ~ '/.kube/devops-diploma-selfhosted.yaml', true) }}
+
+# Readiness
+csi_wait_timeout: 300
+
+# Jenkins StorageClass
+csi_storage_class_name: jenkins-network-hdd
+csi_storage_class_provisioner: disk-csi-driver.mks.ycloud.io
+csi_storage_class_disk_type: network-hdd
+csi_storage_class_filesystem: ext4
+csi_storage_class_reclaim_policy: Retain
+csi_storage_class_volume_binding_mode: WaitForFirstConsumer
+csi_storage_class_allow_expansion: false
+
+# CSI persistent volume test
+csi_test_namespace: jenkins
+csi_test_pvc_name: jenkins-home
+csi_test_pvc_size: 10Gi
+csi_test_pod_first: csi-persistence-writer
+csi_test_pod_second: csi-persistence-reader
+csi_test_image: busybox:1.36
+csi_test_mount_path: /mnt/persistent
+csi_test_file_name: persistence-check.txt
+csi_test_node_zone: ru-central1-d
+csi_test_wait_timeout: 300
+csi_test_wait_sleep: 5
+csi_test_marker: "Yandex CSI persistent storage test"

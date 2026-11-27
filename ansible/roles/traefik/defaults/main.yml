@@ -1,0 +1,23 @@
+---
+# Helm release
+traefik_release_name: traefik
+traefik_chart_repo_name: traefik
+traefik_chart_repo_url: https://traefik.github.io/charts
+traefik_chart_ref: traefik/traefik
+traefik_chart_version: "42.4.1"
+
+# Kubernetes
+traefik_namespace: traefik
+
+# Project paths
+traefik_values_file: "{{ role_path }}/../../../traefik/values.yaml"
+
+# Kubernetes connection
+traefik_kubeconfig: >-
+  {{ lookup('env', 'KUBECONFIG') |
+     default(lookup('env', 'HOME') ~ '/.kube/devops-diploma-selfhosted.yaml', true) }}
+
+# Deployment
+traefik_install_timeout: "10m0s"
+traefik_expected_replicas: 2
+traefik_expected_nodeport: 30080

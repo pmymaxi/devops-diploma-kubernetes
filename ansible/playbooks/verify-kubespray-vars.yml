@@ -1,0 +1,33 @@
+---
+- name: Build Kubespray dynamic groups
+  hosts: all
+  gather_facts: false
+  roles:
+    - dynamic_groups
+
+- name: Verify effective Kubernetes configuration
+  hosts: k8s_cluster
+  gather_facts: false
+
+  tasks:
+    - name: Assert expected cluster configuration
+      ansible.builtin.assert:
+        that:
+          - kube_version == '1.36.4'
+          - kube_network_plugin == 'calico'
+          - kube_service_addresses == '10.96.0.0/12'
+          - kube_pods_subnet == '10.244.0.0/16'
+          - kube_proxy_mode == 'ipvs'
+          - container_manager == 'containerd'
+        fail_msg: "Kubespray configuration does not match project settings."
+        success_msg: "Kubespray configuration is correct."
+
+    - name: Display effective configuration
+      ansible.builtin.debug:
+        msg:
+          kube_version: "{{ kube_version }}"
+          network_plugin: "{{ kube_network_plugin }}"
+          service_cidr: "{{ kube_service_addresses }}"
+          pod_cidr: "{{ kube_pods_subnet }}"
+          proxy_mode: "{{ kube_proxy_mode }}"
+          container_runtime: "{{ container_manager }}"

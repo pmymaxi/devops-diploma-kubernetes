@@ -1,0 +1,176 @@
+---
+- name: Validate CSI storage test configuration
+  ansible.builtin.assert:
+    that:
+      - csi_test_pod_first != csi_test_pod_second
+      - csi_test_marker | length > 0
+      - csi_test_node_zone | length > 0
+    fail_msg: "CSI storage test configuration is invalid."
+
+- name: Run CSI persistent storage lifecycle test
+  when: not ansible_check_mode
+  block:
+
+    - name: Create CSI test namespace
+      kubernetes.core.k8s:
+        state: present
+        kubeconfig: "{{ csi_kubeconfig }}"
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ csi_test_namespace }}"
+
+    - name: Remove stale test Pods
+      kubernetes.core.k8s:
+        state: absent
+        kubeconfig: "{{ csi_kubeconfig }}"
+        api_version: v1
+        kind: Pod
+        name: "{{ item }}"
+        namespace: "{{ csi_test_namespace }}"
+        wait: true
+        wait_timeout: "{{ csi_test_wait_timeout }}"
+      loop:
+        - "{{ csi_test_pod_first }}"
+        - "{{ csi_test_pod_second }}"
+
+    - name: Create persistent volume claim
+      kubernetes.core.k8s:
+        state: present
+        kubeconfig: "{{ csi_kubeconfig }}"
+        definition: >-
+          {{
+            lookup(
+              'template',
+              role_path ~ '/templates/storage-test-pvc.yaml.j2'
+            ) | from_yaml
+          }}
+
+    - name: Create first Pod for writing data
+      kubernetes.core.k8s:
+        state: present
+        kubeconfig: "{{ csi_kubeconfig }}"
+        definition: >-
+          {{
+            lookup(
+              'template',
+              role_path ~ '/templates/storage-test-pod.yaml.j2'
+            ) | from_yaml
+          }}
+        wait: true
+        wait_condition:
+          type: Ready
+          status: "True"
+        wait_timeout: "{{ csi_test_wait_timeout }}"
+        wait_sleep: "{{ csi_test_wait_sleep }}"
+      vars:
+        csi_test_current_pod: "{{ csi_test_pod_first }}"
+
+    - name: Write verification file to persistent volume
+      kubernetes.core.k8s_exec:
+        kubeconfig: "{{ csi_kubeconfig }}"
+        namespace: "{{ csi_test_namespace }}"
+        pod: "{{ csi_test_pod_first }}"
+        container: storage-test
+        command: >-
+          sh -c {{
+            (
+              "printf '%s' " ~
+              (csi_test_marker | quote) ~
+              " > " ~
+              ((csi_test_mount_path ~ '/' ~ csi_test_file_name) | quote) ~
+              " && sync && cat " ~
+              ((csi_test_mount_path ~ '/' ~ csi_test_file_name) | quote)
+            ) | quote
+          }}
+      register: csi_write_result
+
+    - name: Validate written data
+      ansible.builtin.assert:
+        that:
+          - csi_write_result.rc == 0
+          - csi_write_result.stdout | trim == csi_test_marker
+        fail_msg: "Failed to write verification data to the persistent volume."
+
+    - name: Delete first Pod and wait for termination
+      kubernetes.core.k8s:
+        state: absent
+        kubeconfig: "{{ csi_kubeconfig }}"
+        api_version: v1
+        kind: Pod
+        name: "{{ csi_test_pod_first }}"
+        namespace: "{{ csi_test_namespace }}"
+        wait: true
+        wait_timeout: "{{ csi_test_wait_timeout }}"
+
+    - name: Create second Pod for reading data
+      kubernetes.core.k8s:
+        state: present
+        kubeconfig: "{{ csi_kubeconfig }}"
+        definition: >-
+          {{
+            lookup(
+              'template',
+              role_path ~ '/templates/storage-test-pod.yaml.j2'
+            ) | from_yaml
+          }}
+        wait: true
+        wait_condition:
+          type: Ready
+          status: "True"
+        wait_timeout: "{{ csi_test_wait_timeout }}"
+        wait_sleep: "{{ csi_test_wait_sleep }}"
+      vars:
+        csi_test_current_pod: "{{ csi_test_pod_second }}"
+
+    - name: Read verification file from persistent volume
+      kubernetes.core.k8s_exec:
+        kubeconfig: "{{ csi_kubeconfig }}"
+        namespace: "{{ csi_test_namespace }}"
+        pod: "{{ csi_test_pod_second }}"
+        container: storage-test
+        command: >-
+          sh -c {{
+            (
+              "test -f " ~
+              ((csi_test_mount_path ~ '/' ~ csi_test_file_name) | quote) ~
+              " && cat " ~
+              ((csi_test_mount_path ~ '/' ~ csi_test_file_name) | quote)
+            ) | quote
+          }}
+      register: csi_read_result
+
+    - name: Validate persistent data after Pod replacement
+      ansible.builtin.assert:
+        that:
+          - csi_read_result.rc == 0
+          - csi_read_result.stdout | trim == csi_test_marker
+        fail_msg: >-
+          Persistent volume verification failed.
+          The second Pod did not read the expected data.
+
+    - name: Report successful CSI persistence test
+      ansible.builtin.debug:
+        msg:
+          - "CSI persistent storage test: SUCCESS"
+          - "PVC: {{ csi_test_namespace }}/{{ csi_test_pvc_name }}"
+          - "StorageClass: {{ csi_storage_class_name }}"
+          - "Data successfully read after Pod replacement."
+
+  always:
+
+    - name: Remove temporary CSI test Pods
+      kubernetes.core.k8s:
+        state: absent
+        kubeconfig: "{{ csi_kubeconfig }}"
+        api_version: v1
+        kind: Pod
+        name: "{{ item }}"
+        namespace: "{{ csi_test_namespace }}"
+        wait: true
+        wait_timeout: "{{ csi_test_wait_timeout }}"
+      loop:
+        - "{{ csi_test_pod_first }}"
+        - "{{ csi_test_pod_second }}"
+      when: not ansible_check_mode

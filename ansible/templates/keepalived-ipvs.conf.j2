@@ -1,0 +1,23 @@
+# Managed by Ansible. Do not edit manually.
+
+global_defs {
+    router_id NAT_GATEWAY
+}
+
+virtual_server {{ nat_private_ip }} 80 {
+    delay_loop 5
+    lvs_sched rr
+    lvs_method NAT
+    protocol TCP
+
+{% for worker in worker_nodes %}
+    real_server {{ worker.private_ip }} 30080 {
+        weight 1
+
+        TCP_CHECK {
+            connect_timeout 3
+        }
+    }
+
+{% endfor %}
+}

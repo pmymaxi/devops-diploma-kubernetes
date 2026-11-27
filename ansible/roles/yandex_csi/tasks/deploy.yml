@@ -1,0 +1,99 @@
+---
+- name: Apply CSI RBAC resources
+  kubernetes.core.k8s:
+    state: present
+    kubeconfig: "{{ csi_kubeconfig }}"
+    definition: >-
+      {{
+        lookup('file', role_path ~ '/files/manifests/rbac.yaml')
+        | from_yaml_all
+      }}
+
+- name: Register Yandex Cloud CSI Driver
+  kubernetes.core.k8s:
+    state: present
+    kubeconfig: "{{ csi_kubeconfig }}"
+    definition: >-
+      {{
+        lookup('file', role_path ~ '/files/manifests/driver.yaml')
+        | from_yaml
+      }}
+
+- name: Deploy CSI Controller
+  kubernetes.core.k8s:
+    state: present
+    kubeconfig: "{{ csi_kubeconfig }}"
+    definition: >-
+      {{
+        lookup('file', role_path ~ '/files/manifests/controller.yaml')
+        | from_yaml
+      }}
+    wait: "{{ not ansible_check_mode }}"
+    wait_condition:
+      type: Available
+      status: "True"
+    wait_timeout: "{{ csi_wait_timeout }}"
+
+- name: Deploy CSI Node Plugin
+  kubernetes.core.k8s:
+    state: present
+    kubeconfig: "{{ csi_kubeconfig }}"
+    definition: >-
+      {{
+        lookup('file', role_path ~ '/files/manifests/node.yaml')
+        | from_yaml
+      }}
+    wait: "{{ not ansible_check_mode }}"
+    wait_timeout: "{{ csi_wait_timeout }}"
+
+- name: Verify CSI registration after deployment
+  when: not ansible_check_mode
+  block:
+    - name: Get Kubernetes Nodes
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Node
+        kubeconfig: "{{ csi_kubeconfig }}"
+      register: csi_kubernetes_nodes
+
+    - name: Wait for CSI Driver registration on all nodes
+      kubernetes.core.k8s_info:
+        api_version: storage.k8s.io/v1
+        kind: CSINode
+        kubeconfig: "{{ csi_kubeconfig }}"
+      register: csi_csinodes
+      until: >-
+        (
+          csi_csinodes.resources
+          | map(attribute='spec.drivers')
+          | flatten
+          | selectattr('name', 'equalto', csi_driver_name)
+          | list
+          | length
+        ) == (csi_kubernetes_nodes.resources | length)
+      retries: "{{ csi_wait_timeout // 5 }}"
+      delay: 5
+
+    - name: Verify CSINode objects exist for every Kubernetes Node
+      ansible.builtin.assert:
+        that:
+          - csi_csinodes.resources | length == csi_kubernetes_nodes.resources | length
+          - >-
+            csi_csinodes.resources | map(attribute='metadata.name') | sort | list
+            ==
+            csi_kubernetes_nodes.resources | map(attribute='metadata.name') | sort | list
+        fail_msg: "CSI node registration is incomplete."
+
+    - name: Verify CSI Driver registration on every node
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              item.spec.drivers | default([])
+              | selectattr('name', 'equalto', csi_driver_name)
+              | list | length
+            ) == 1
+        fail_msg: "CSI Driver is not registered on node {{ item.metadata.name }}."
+      loop: "{{ csi_csinodes.resources }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"

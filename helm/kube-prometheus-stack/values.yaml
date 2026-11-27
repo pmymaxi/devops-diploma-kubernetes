@@ -1,0 +1,130 @@
+---
+# Lightweight monitoring configuration for devops-diploma.
+# Chart: prometheus-community/kube-prometheus-stack 93.6.1
+
+defaultRules:
+  create: true
+
+alertmanager:
+  enabled: true
+  alertmanagerSpec:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        cpu: 100m
+        memory: 128Mi
+    storage:
+      emptyDir:
+        sizeLimit: 128Mi
+
+grafana:
+  enabled: true
+
+  admin:
+    existingSecret: grafana-admin-credentials
+    userKey: admin-user
+    passwordKey: admin-password
+
+  persistence:
+    enabled: false
+
+    resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  # Allow up to 15 minutes for initial startup.
+  startupProbe:
+    httpGet:
+      path: /api/health
+      port: grafana
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 90
+
+  # Disable automatic installation of recommended plugins.
+  # Configure Grafana behind Traefik under /grafana/.
+  
+  grafana.ini:
+    server:
+      root_url: "http://%(domain)s/grafana/"
+      serve_from_sub_path: true
+    plugins:
+      preinstall_disabled: true
+
+kubeStateMetrics:
+  enabled: true
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+nodeExporter:
+  enabled: true
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi
+
+  tolerations:
+    - effect: NoSchedule
+      operator: Exists
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      cpu: 150m
+      memory: 128Mi
+
+  admissionWebhooks:
+    patch:
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+
+prometheus:
+  enabled: true
+
+  prometheusSpec:
+    replicas: 1
+
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+
+    retention: 24h
+    retentionSize: 1GB
+
+    resources:
+      requests:
+        cpu: 150m
+        memory: 256Mi
+      limits:
+        cpu: 400m
+        memory: 512Mi
+
+    storageSpec:
+      emptyDir:
+        sizeLimit: 2Gi
