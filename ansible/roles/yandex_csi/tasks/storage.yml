@@ -1,4 +1,5 @@
 ---
+# Создание или актуализация StorageClass для диска Jenkins
 - name: Reconcile Jenkins HDD StorageClass
   kubernetes.core.k8s:
     state: present
@@ -11,6 +12,7 @@
         ) | from_yaml
       }}
 
+# Получение параметров StorageClass Jenkins
 - name: Read Jenkins StorageClass
   kubernetes.core.k8s_info:
     api_version: storage.k8s.io/v1
@@ -20,6 +22,7 @@
   register: csi_storage_class_info
   when: not ansible_check_mode
 
+# Проверка конфигурации StorageClass Jenkins
 - name: Validate Jenkins StorageClass
   ansible.builtin.assert:
     that:
@@ -30,5 +33,5 @@
       - csi_storage_class_info.resources[0].reclaimPolicy == csi_storage_class_reclaim_policy
       - csi_storage_class_info.resources[0].volumeBindingMode == csi_storage_class_volume_binding_mode
       - csi_storage_class_info.resources[0].allowVolumeExpansion == csi_storage_class_allow_expansion
-    fail_msg: "Jenkins StorageClass does not match the expected configuration."
+    fail_msg: "StorageClass Jenkins не соответствует ожидаемой конфигурации."
   when: not ansible_check_mode

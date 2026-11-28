@@ -1,23 +1,23 @@
 ---
-# Helm release
+# Релиз мониторинга в Helm
 monitoring_release_name: monitoring
 monitoring_chart_repo_name: prometheus-community
 monitoring_chart_repo_url: https://prometheus-community.github.io/helm-charts
 monitoring_chart_ref: prometheus-community/kube-prometheus-stack
 monitoring_chart_version: "93.6.1"
 
-# Kubernetes
+# Параметры Kubernetes
 monitoring_namespace: monitoring
 
-# Project paths
+# Пути к файлам проекта
 monitoring_values_file: "{{ role_path }}/../../../helm/kube-prometheus-stack/values.yaml"
 
-# Kubernetes connection
+# Подключение к Kubernetes
 monitoring_kubeconfig: >-
   {{ lookup('env', 'KUBECONFIG') |
      default(lookup('env', 'HOME') ~ '/.kube/devops-diploma-selfhosted.yaml', true) }}
 
-# Terraform Foundation
+# Базовая инфраструктура Terraform
 monitoring_terraform_binary: terraform
 monitoring_terraform_dir: >-
   {{ lookup('env', 'TF_FOUNDATION_DIR') |
@@ -25,10 +25,10 @@ monitoring_terraform_dir: >-
 
 monitoring_public_ip_output: nat_instance_public_ip
 
-# Deployment
+# Развёртывание
 monitoring_install_timeout: "15m0s"
 
-# Workloads to verify
+# Компоненты Kubernetes для проверки
 monitoring_workloads:
   - kind: Deployment
     name: monitoring-grafana

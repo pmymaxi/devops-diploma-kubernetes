@@ -1,4 +1,5 @@
 ---
+# Назначение: Тестирование постоянного хранилища Yandex Cloud CSI
 - name: Test Yandex Cloud CSI persistent storage
   hosts: localhost
   connection: local
@@ -8,6 +9,7 @@
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
 
   tasks:
+    # Назначение: Запуск проверки постоянного хранилища CSI
     - name: Run CSI persistent storage test
       ansible.builtin.import_role:
         name: yandex_csi

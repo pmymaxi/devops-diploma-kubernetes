@@ -1,16 +1,19 @@
 ---
+# Проверка наличия каталога Terraform Foundation
 - name: Check Terraform Foundation directory
   ansible.builtin.stat:
     path: "{{ monitoring_terraform_dir }}"
   register: monitoring_terraform_dir_stat
 
+# Проверка корректности каталога Terraform Foundation
 - name: Validate Terraform Foundation directory
   ansible.builtin.assert:
     that:
       - monitoring_terraform_dir_stat.stat.exists
       - monitoring_terraform_dir_stat.stat.isdir
-    fail_msg: "Terraform Foundation directory does not exist."
+    fail_msg: "Каталог Terraform Foundation не существует."
 
+# Получение выходных параметров Terraform Foundation
 - name: Read Terraform Foundation outputs
   ansible.builtin.command:
     argv:
@@ -23,25 +26,29 @@
   check_mode: false
   no_log: true
 
+# Разбор выходных параметров Terraform в формате JSON
 - name: Parse Terraform outputs
   ansible.builtin.set_fact:
     monitoring_terraform_outputs: >-
       {{ monitoring_terraform_outputs_raw.stdout | from_json }}
   no_log: true
 
+# Проверка наличия публичного IP в выходных параметрах Terraform
 - name: Validate public IP Terraform output
   ansible.builtin.assert:
     that:
       - monitoring_public_ip_output in monitoring_terraform_outputs
       - monitoring_terraform_outputs[monitoring_public_ip_output].value | length > 0
-    fail_msg: "Terraform public IP output is missing."
+    fail_msg: "В выходных параметрах Terraform отсутствует публичный IP-адрес."
 
+# Получение публичного адреса Grafana из выходных параметров Terraform
 - name: Set Grafana public domain
   ansible.builtin.set_fact:
     monitoring_grafana_domain: >-
       {{ monitoring_terraform_outputs[monitoring_public_ip_output].value }}
   no_log: true
 
+# Настройка Helm-репозитория Prometheus Community
 - name: Configure Prometheus Community Helm repository
   kubernetes.core.helm_repository:
     repo_name: "{{ monitoring_chart_repo_name }}"
@@ -50,6 +57,7 @@
     force_update: false
     binary_path: helm
 
+# Установка или обновление Helm-релиза мониторинга
 - name: Install or upgrade Monitoring Helm release
   kubernetes.core.helm:
     name: "{{ monitoring_release_name }}"
@@ -75,6 +83,7 @@
   register: monitoring_helm_result
   no_log: true
 
+# Получение сведений о компонентах мониторинга
 - name: Read Monitoring workloads
   kubernetes.core.k8s_info:
     api_version: apps/v1
@@ -87,6 +96,7 @@
     label: "{{ item.kind }}/{{ item.name }}"
   register: monitoring_workloads_info
 
+# Проверка готовности компонентов мониторинга
 - name: Validate Monitoring workload readiness
   ansible.builtin.assert:
     that:
@@ -101,15 +111,16 @@
           | default(item.resources[0].status.desiredNumberScheduled | default(1))
           | int
         )
-    fail_msg: "Monitoring workload is not ready: {{ item.item.name }}"
+    fail_msg: "Компонент мониторинга не перешёл в состояние готовности: {{ item.item.name }}"
   loop: "{{ monitoring_workloads_info.results }}"
   loop_control:
     label: "{{ item.item.name }}"
 
+# Вывод сведений об установленном мониторинге
 - name: Report Monitoring installation
   ansible.builtin.debug:
     msg:
-      - "Helm release: {{ monitoring_release_name }}"
-      - "Chart version: {{ monitoring_chart_version }}"
-      - "Namespace: {{ monitoring_namespace }}"
-      - "Grafana URL: http://{{ monitoring_grafana_domain }}/grafana/"
+      - "Helm-релиз: {{ monitoring_release_name }}"
+      - "Версия chart: {{ monitoring_chart_version }}"
+      - "Пространство имён: {{ monitoring_namespace }}"
+      - "Адрес Grafana: http://{{ monitoring_grafana_domain }}/grafana/"

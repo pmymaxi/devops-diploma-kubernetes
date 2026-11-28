@@ -1,6 +1,6 @@
 ---
-# Lightweight monitoring configuration for devops-diploma.
-# Chart: prometheus-community/kube-prometheus-stack 93.6.1
+# Облегчённая конфигурация мониторинга для проекта devops-diploma.
+# Чарт: prometheus-community/kube-prometheus-stack 93.6.1
 
 defaultRules:
   create: true
@@ -31,7 +31,7 @@ grafana:
   persistence:
     enabled: false
 
-    resources:
+  resources:
     requests:
       cpu: 200m
       memory: 256Mi
@@ -39,7 +39,7 @@ grafana:
       cpu: 500m
       memory: 512Mi
 
-  # Allow up to 15 minutes for initial startup.
+  # На первоначальный запуск отводится до 15 минут.
   startupProbe:
     httpGet:
       path: /api/health
@@ -48,8 +48,8 @@ grafana:
     timeoutSeconds: 5
     failureThreshold: 90
 
-  # Disable automatic installation of recommended plugins.
-  # Configure Grafana behind Traefik under /grafana/.
+  # Отключить автоматическую установку рекомендуемых плагинов.
+  # Настроить Grafana для работы за Traefik по пути /grafana/.
   
   grafana.ini:
     server:

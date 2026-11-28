@@ -1,15 +1,18 @@
 ---
+# Формирование динамических групп Kubespray
 - name: Build Kubespray dynamic groups
   hosts: all
   gather_facts: false
   roles:
     - dynamic_groups
 
+# Проверка итоговой конфигурации Kubernetes
 - name: Verify effective Kubernetes configuration
   hosts: k8s_cluster
   gather_facts: false
 
   tasks:
+    # Проверка соответствия конфигурации кластера заданным параметрам
     - name: Assert expected cluster configuration
       ansible.builtin.assert:
         that:
@@ -19,9 +22,10 @@
           - kube_pods_subnet == '10.244.0.0/16'
           - kube_proxy_mode == 'ipvs'
           - container_manager == 'containerd'
-        fail_msg: "Kubespray configuration does not match project settings."
-        success_msg: "Kubespray configuration is correct."
+        fail_msg: "Конфигурация Kubespray не соответствует настройкам проекта."
+        success_msg: "Конфигурация Kubespray соответствует настройкам проекта."
 
+    # Вывод итоговой конфигурации
     - name: Display effective configuration
       ansible.builtin.debug:
         msg:

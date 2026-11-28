@@ -1,16 +1,19 @@
 ---
+# Подготовка NAT Gateway для балансировки нагрузки IPVS
 - name: Prepare NAT Gateway for IPVS load balancing
   hosts: nat
   become: true
   gather_facts: true
 
   tasks:
+    # Проверка адреса NAT Gateway
     - name: Verify NAT Gateway identity
       ansible.builtin.assert:
         that:
           - ansible_default_ipv4.address == nat_private_ip
-        fail_msg: "Unexpected NAT Gateway address."
+        fail_msg: "Обнаружен адрес NAT Gateway, не соответствующий ожидаемому."
 
+    # Установка пакетов IPVS и Keepalived
     - name: Install IPVS and Keepalived packages
       ansible.builtin.apt:
         name:
@@ -21,6 +24,7 @@
         cache_valid_time: 3600
         policy_rc_d: 101
 
+    # Настройка постоянной загрузки модулей IPVS
     - name: Configure persistent IPVS modules
       ansible.builtin.copy:
         dest: /etc/modules-load.d/ipvs.conf
@@ -31,6 +35,7 @@
           ip_vs
           ip_vs_rr
 
+    # Загрузка модуля IPVS ядра Linux
     - name: Load IPVS kernel module
       ansible.builtin.command:
         argv:
@@ -38,6 +43,7 @@
           - ip_vs
       changed_when: false
 
+    # Загрузка модуля планировщика Round Robin
     - name: Load Round Robin scheduler module
       ansible.builtin.command:
         argv:
@@ -45,6 +51,7 @@
           - ip_vs_rr
       changed_when: false
 
+    # Настройка постоянного включения пересылки IPv4-пакетов
     - name: Ensure IPv4 forwarding persists
       ansible.builtin.copy:
         dest: /etc/sysctl.d/99-ipvs-forward.conf
@@ -54,6 +61,7 @@
         content: |
           net.ipv4.ip_forward = 1
 
+    # Немедленное включение пересылки IPv4-пакетов
     - name: Enable IPv4 forwarding immediately
       ansible.builtin.command:
         argv:
@@ -62,12 +70,14 @@
           - net.ipv4.ip_forward=1
       changed_when: false
 
+    # Служба Keepalived должна оставаться остановленной до завершения настройки.
     - name: Keepalived must remain stopped until configured
       ansible.builtin.systemd:
         name: keepalived
         state: stopped
         enabled: false
 
+    # Получение списка загруженных модулей ядра
     - name: Read loaded kernel modules
       ansible.builtin.command:
         argv:
@@ -75,12 +85,14 @@
       register: ipvs_modules
       changed_when: false
 
+    # Проверка загрузки модулей IPVS
     - name: Verify IPVS modules are loaded
       ansible.builtin.assert:
         that:
           - ipvs_modules.stdout is search('(?m)^ip_vs\s')
           - ipvs_modules.stdout is search('(?m)^ip_vs_rr\s')
 
+    # Проверка доступности ipvsadm
     - name: Verify ipvsadm availability
       ansible.builtin.command:
         argv:
@@ -88,6 +100,7 @@
           - --version
       changed_when: false
 
+    # Проверка доступности Keepalived
     - name: Verify Keepalived availability
       ansible.builtin.command:
         argv:

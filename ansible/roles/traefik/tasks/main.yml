@@ -1,4 +1,5 @@
 ---
+# Настройка Helm-репозитория Traefik
 - name: Configure Traefik Helm repository
   kubernetes.core.helm_repository:
     repo_name: "{{ traefik_chart_repo_name }}"
@@ -7,6 +8,7 @@
     force_update: false
     binary_path: helm
 
+# Установка или обновление Helm-релиза Traefik
 - name: Install or upgrade Traefik Helm release
   kubernetes.core.helm:
     name: "{{ traefik_release_name }}"
@@ -26,6 +28,7 @@
     atomic: true
   register: traefik_helm_result
 
+# Получение сведений о Deployment Traefik
 - name: Read Traefik Deployment
   kubernetes.core.k8s_info:
     api_version: apps/v1
@@ -35,13 +38,15 @@
     kubeconfig: "{{ traefik_kubeconfig }}"
   register: traefik_deployment_info
 
+# Проверка готовности Deployment Traefik
 - name: Validate Traefik Deployment
   ansible.builtin.assert:
     that:
       - traefik_deployment_info.resources | length == 1
       - traefik_deployment_info.resources[0].status.readyReplicas | default(0) | int == traefik_expected_replicas
-    fail_msg: "Traefik Deployment is not ready."
+    fail_msg: "Объект Deployment Traefik не перешёл в состояние готовности."
 
+# Получение сведений о Service Traefik
 - name: Read Traefik Service
   kubernetes.core.k8s_info:
     api_version: v1
@@ -51,6 +56,7 @@
     kubeconfig: "{{ traefik_kubeconfig }}"
   register: traefik_service_info
 
+# Проверка конфигурации Service Traefik типа NodePort
 - name: Validate Traefik NodePort Service
   ansible.builtin.assert:
     that:
@@ -64,13 +70,14 @@
           | list
         )
       - traefik_service_info.resources[0].spec.externalTrafficPolicy == "Local"
-    fail_msg: "Traefik Service does not match the expected NodePort configuration."
+    fail_msg: "Service Traefik не соответствует ожидаемой конфигурации NodePort."
 
+# Вывод сведений об установленном Traefik
 - name: Report Traefik installation
   ansible.builtin.debug:
     msg:
-      - "Helm release: {{ traefik_release_name }}"
-      - "Chart version: {{ traefik_chart_version }}"
-      - "Namespace: {{ traefik_namespace }}"
-      - "Replicas: {{ traefik_expected_replicas }}"
-      - "NodePort: {{ traefik_expected_nodeport }}"
+      - "Helm-релиз: {{ traefik_release_name }}"
+      - "Версия chart: {{ traefik_chart_version }}"
+      - "Пространство имён: {{ traefik_namespace }}"
+      - "Количество реплик: {{ traefik_expected_replicas }}"
+      - "Порт NodePort: {{ traefik_expected_nodeport }}"

@@ -1,4 +1,5 @@
 ---
+# Установка стека мониторинга в Kubernetes
 - name: Install Monitoring stack on Kubernetes
   hosts: localhost
   connection: local

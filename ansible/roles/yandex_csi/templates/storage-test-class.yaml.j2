@@ -1,0 +1,14 @@
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ csi_test_storage_class_name }}
+  labels:
+    app.kubernetes.io/managed-by: {{ csi_test_owner_label }}
+provisioner: {{ csi_storage_class_provisioner }}
+parameters:
+  type: {{ csi_storage_class_disk_type }}
+  csi.storage.k8s.io/fstype: {{ csi_storage_class_filesystem }}
+reclaimPolicy: {{ csi_test_storage_class_reclaim_policy }}
+volumeBindingMode: {{ csi_storage_class_volume_binding_mode }}
+allowVolumeExpansion: {{ csi_storage_class_allow_expansion | lower }}

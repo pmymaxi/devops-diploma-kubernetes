@@ -50,3 +50,32 @@ ansible/inventory/yandex/credentials/
 
 # Local Ansible runtime
 .ansible/
+
+# Additional local credentials and backup files
+credentials/
+**/credentials/
+.ssh/
+**/.ssh/
+id_rsa
+id_rsa.*
+**/id_rsa
+**/id_rsa.*
+id_ed25519
+id_ed25519.*
+**/id_ed25519
+**/id_ed25519.*
+id_ecdsa
+id_ecdsa.*
+**/id_ecdsa
+**/id_ecdsa.*
+id_dsa
+id_dsa.*
+**/id_dsa
+**/id_dsa.*
+*.ppk
+*.keystore
+*.backup
+*.bak
+*.orig
+*.swp
+*.swo

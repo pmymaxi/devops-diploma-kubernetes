@@ -1,12 +1,16 @@
 ---
+# Проверка предварительных условий развертывания CSI-драйвера
 - name: Validate deployment prerequisites
   ansible.builtin.import_tasks: prerequisites.yml
 
+# Получение учётных данных CSI и настройка ресурсов Kubernetes
 - name: Retrieve CSI credentials and reconcile Kubernetes configuration
   ansible.builtin.import_tasks: credentials.yml
 
+# Развертывание CSI-драйвера Yandex Cloud
 - name: Deploy Yandex Cloud CSI Driver
   ansible.builtin.import_tasks: deploy.yml
 
+# Настройка постоянного хранилища
 - name: Configure persistent storage
   ansible.builtin.import_tasks: storage.yml

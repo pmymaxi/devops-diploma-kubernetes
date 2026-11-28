@@ -1,4 +1,5 @@
 ---
+# Подготовка и установка драйвера Yandex Cloud CSI
 - name: Prepare and install Yandex Cloud CSI Driver
   hosts: localhost
   connection: local

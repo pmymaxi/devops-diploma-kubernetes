@@ -7,27 +7,27 @@ controller:
 
   replicas: 1
 
-  # Builds must run on Kubernetes agents, not on the controller.
+  # Сборки должны выполняться на агентах Kubernetes, а не на контроллере.
   numExecutors: 0
 
   serviceType: ClusterIP
   servicePort: 8080
   targetPort: 8080
 
-  # Jenkins is exposed through Traefik under /jenkins.
+  # Jenkins доступен через Traefik по пути /jenkins.
   jenkinsUriPrefix: /jenkins
 
   ingress:
     enabled: false
 
-  # Credentials are provided by an independently managed K8s Secret.
+  # Учётные данные передаются через отдельно управляемый Secret Kubernetes.
   admin:
     createSecret: false
     existingSecret: jenkins-admin
     userKey: jenkins-admin-user
     passwordKey: jenkins-admin-password
 
-  # PV is constrained to worker-01 / ru-central1-d.
+  # PV закреплён за worker-01 в зоне ru-central1-d.
   nodeSelector:
     kubernetes.io/hostname: worker-01
 

@@ -1,4 +1,5 @@
 ---
+# Настройка маскарадинга исходящего трафика NAT Gateway
 - name: Configure NAT Gateway egress masquerading
   hosts: nat
   become: true
@@ -9,14 +10,16 @@
     nat_interface: "{{ ansible_default_ipv4.interface }}"
 
   tasks:
+    #  Проверка адреса и параметров NAT Gateway
     - name: Verify NAT Gateway identity and parameters
       ansible.builtin.assert:
         that:
           - ansible_default_ipv4.address == nat_private_ip
           - nat_vpc_cidr | length > 0
           - nat_interface | length > 0
-        fail_msg: "NAT Gateway identity or network parameters are incorrect."
+        fail_msg: "Адрес NAT Gateway или параметры сети указаны неверно."
 
+    # Добавление ограниченного правила MASQUERADE
     - name: Add scoped MASQUERADE rule
       ansible.builtin.iptables:
         table: nat
@@ -30,6 +33,7 @@
         wait: 5
       notify: Save iptables rules
 
+    # Удаление неограниченного правила MASQUERADE
     - name: Remove unrestricted MASQUERADE rule
       ansible.builtin.iptables:
         table: nat
@@ -40,9 +44,11 @@
         wait: 5
       notify: Save iptables rules
 
+    # Сохранение изменённых правил перед проверкой
     - name: Save changed rules before verification
       ansible.builtin.meta: flush_handlers
 
+    # Проверка ограниченного правила MASQUERADE
     - name: Verify scoped MASQUERADE rule
       ansible.builtin.command:
         argv:
@@ -63,6 +69,7 @@
       changed_when: false
       when: not ansible_check_mode
 
+    # Проверка отсутствия неограниченного правила MASQUERADE
     - name: Check unrestricted MASQUERADE rule is absent
       ansible.builtin.command:
         argv:
@@ -80,6 +87,7 @@
       failed_when: unrestricted_rule.rc != 1
       when: not ansible_check_mode
 
+    # Проверка сохранения правила MASQUERADE
     - name: Verify persistent MASQUERADE rule
       ansible.builtin.command:
         argv:
@@ -92,6 +100,7 @@
       when: not ansible_check_mode
 
   handlers:
+    # Сохранение правил iptables
     - name: Save iptables rules
       ansible.builtin.command:
         argv:

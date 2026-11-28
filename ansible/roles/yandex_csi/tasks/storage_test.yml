@@ -1,41 +1,120 @@
 ---
-- name: Validate CSI storage test configuration
+# Проверка изоляции теста от рабочего хранилища Jenkins
+- name: Validate CSI storage test isolation
   ansible.builtin.assert:
     that:
+      - csi_test_namespace != 'jenkins'
+      - csi_test_pvc_name != 'jenkins-home'
+      - csi_test_storage_class_name != csi_storage_class_name
+      - csi_test_storage_class_reclaim_policy == 'Delete'
       - csi_test_pod_first != csi_test_pod_second
+      - csi_test_owner_label | length > 0
       - csi_test_marker | length > 0
-      - csi_test_node_zone | length > 0
-    fail_msg: "CSI storage test configuration is invalid."
+      - csi_test_wait_timeout | int > 0
+      - csi_test_wait_sleep | int > 0
+    fail_msg: >-
+      CSI test configuration is not isolated from Jenkins or has invalid values.
+      The test must use a dedicated Namespace, StorageClass and PVC.
 
-- name: Run CSI persistent storage lifecycle test
+# Создание отдельного пространства имён. Существующее чужое пространство не изменяем.
+- name: Read CSI test namespace
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Namespace
+    name: "{{ csi_test_namespace }}"
+    kubeconfig: "{{ csi_kubeconfig }}"
+  register: csi_test_namespace_info
+  when: not ansible_check_mode
+
+- name: Validate ownership of existing CSI test namespace
+  ansible.builtin.assert:
+    that:
+      - csi_test_namespace_info.resources[0].metadata.labels.get('app.kubernetes.io/managed-by', '') == csi_test_owner_label
+    fail_msg: >-
+      Namespace {{ csi_test_namespace }} already exists but is not labelled as
+      managed by this CSI test. Refusing to use or modify it.
+  when:
+    - not ansible_check_mode
+    - csi_test_namespace_info.resources | length > 0
+
+- name: Create dedicated CSI test namespace
+  kubernetes.core.k8s:
+    state: present
+    kubeconfig: "{{ csi_kubeconfig }}"
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ csi_test_namespace }}"
+        labels:
+          app.kubernetes.io/managed-by: "{{ csi_test_owner_label }}"
+  when:
+    - not ansible_check_mode
+    - csi_test_namespace_info.resources | length == 0
+
+# Весь жизненный цикл выполняется только вне Ansible check mode.
+- name: Run isolated CSI persistent storage lifecycle test
   when: not ansible_check_mode
   block:
+    # StorageClass создаётся только при отсутствии. Существующий чужой SC не перезаписываем.
+    - name: Read CSI test StorageClass
+      kubernetes.core.k8s_info:
+        api_version: storage.k8s.io/v1
+        kind: StorageClass
+        name: "{{ csi_test_storage_class_name }}"
+        kubeconfig: "{{ csi_kubeconfig }}"
+      register: csi_test_storage_class_info
 
-    - name: Create CSI test namespace
+    - name: Validate ownership of existing CSI test StorageClass
+      ansible.builtin.assert:
+        that:
+          - csi_test_storage_class_info.resources[0].metadata.labels.get('app.kubernetes.io/managed-by', '') == csi_test_owner_label
+        fail_msg: >-
+          StorageClass {{ csi_test_storage_class_name }} already exists but is not
+          labelled as managed by this CSI test. Refusing to modify it.
+      when: csi_test_storage_class_info.resources | length > 0
+
+    - name: Create dedicated CSI test StorageClass
       kubernetes.core.k8s:
         state: present
         kubeconfig: "{{ csi_kubeconfig }}"
-        definition:
-          apiVersion: v1
-          kind: Namespace
-          metadata:
-            name: "{{ csi_test_namespace }}"
+        definition: >-
+          {{
+            lookup(
+              'template',
+              role_path ~ '/templates/storage-test-class.yaml.j2'
+            ) | from_yaml
+          }}
+      when: csi_test_storage_class_info.resources | length == 0
 
-    - name: Remove stale test Pods
-      kubernetes.core.k8s:
-        state: absent
+    - name: Read configured CSI test StorageClass
+      kubernetes.core.k8s_info:
+        api_version: storage.k8s.io/v1
+        kind: StorageClass
+        name: "{{ csi_test_storage_class_name }}"
         kubeconfig: "{{ csi_kubeconfig }}"
-        api_version: v1
-        kind: Pod
-        name: "{{ item }}"
-        namespace: "{{ csi_test_namespace }}"
-        wait: true
-        wait_timeout: "{{ csi_test_wait_timeout }}"
-      loop:
-        - "{{ csi_test_pod_first }}"
-        - "{{ csi_test_pod_second }}"
+      register: csi_test_storage_class_current
 
-    - name: Create persistent volume claim
+    - name: Validate CSI test StorageClass parameters
+      ansible.builtin.assert:
+        that:
+          - csi_test_storage_class_current.resources | length == 1
+          - csi_test_storage_class_current.resources[0].metadata.labels.get('app.kubernetes.io/managed-by', '') == csi_test_owner_label
+          - csi_test_storage_class_current.resources[0].provisioner == csi_storage_class_provisioner
+          - csi_test_storage_class_current.resources[0].parameters.type == csi_storage_class_disk_type
+          - csi_test_storage_class_current.resources[0].parameters['csi.storage.k8s.io/fstype'] == csi_storage_class_filesystem
+          - csi_test_storage_class_current.resources[0].reclaimPolicy == csi_test_storage_class_reclaim_policy
+          - csi_test_storage_class_current.resources[0].volumeBindingMode == csi_storage_class_volume_binding_mode
+          - csi_test_storage_class_current.resources[0].allowVolumeExpansion == csi_storage_class_allow_expansion
+        fail_msg: >-
+          CSI test StorageClass does not match the expected isolated configuration.
+          It was not changed automatically; inspect it before proceeding.
+
+    # Удаляем только оставшиеся ресурсы с точными именами в принадлежащем тесту namespace.
+    - name: Remove leftovers from a previous interrupted CSI test
+      ansible.builtin.import_tasks: cleanup_storage_test.yml
+
+    - name: Create isolated CSI test PVC
       kubernetes.core.k8s:
         state: present
         kubeconfig: "{{ csi_kubeconfig }}"
@@ -67,7 +146,7 @@
       vars:
         csi_test_current_pod: "{{ csi_test_pod_first }}"
 
-    - name: Write verification file to persistent volume
+    - name: Write verification file to test persistent volume
       kubernetes.core.k8s_exec:
         kubeconfig: "{{ csi_kubeconfig }}"
         namespace: "{{ csi_test_namespace }}"
@@ -86,12 +165,12 @@
           }}
       register: csi_write_result
 
-    - name: Validate written data
+    - name: Validate written test data
       ansible.builtin.assert:
         that:
           - csi_write_result.rc == 0
           - csi_write_result.stdout | trim == csi_test_marker
-        fail_msg: "Failed to write verification data to the persistent volume."
+        fail_msg: "Не удалось записать контрольные данные в тестовый том CSI."
 
     - name: Delete first Pod and wait for termination
       kubernetes.core.k8s:
@@ -124,7 +203,7 @@
       vars:
         csi_test_current_pod: "{{ csi_test_pod_second }}"
 
-    - name: Read verification file from persistent volume
+    - name: Read verification file from test persistent volume
       kubernetes.core.k8s_exec:
         kubeconfig: "{{ csi_kubeconfig }}"
         namespace: "{{ csi_test_namespace }}"
@@ -147,30 +226,18 @@
           - csi_read_result.rc == 0
           - csi_read_result.stdout | trim == csi_test_marker
         fail_msg: >-
-          Persistent volume verification failed.
-          The second Pod did not read the expected data.
+          Проверка постоянного хранилища завершилась ошибкой:
+          второй Pod не смог прочитать ожидаемые данные.
 
-    - name: Report successful CSI persistence test
+    - name: Report successful isolated CSI persistence test
       ansible.builtin.debug:
         msg:
-          - "CSI persistent storage test: SUCCESS"
+          - "Проверка постоянного хранилища CSI: УСПЕШНО"
           - "PVC: {{ csi_test_namespace }}/{{ csi_test_pvc_name }}"
-          - "StorageClass: {{ csi_storage_class_name }}"
-          - "Data successfully read after Pod replacement."
+          - "StorageClass: {{ csi_test_storage_class_name }}"
+          - "Контрольные данные прочитаны после пересоздания Pod."
+          - "Тестовый PVC будет удалён автоматически."
 
   always:
-
-    - name: Remove temporary CSI test Pods
-      kubernetes.core.k8s:
-        state: absent
-        kubeconfig: "{{ csi_kubeconfig }}"
-        api_version: v1
-        kind: Pod
-        name: "{{ item }}"
-        namespace: "{{ csi_test_namespace }}"
-        wait: true
-        wait_timeout: "{{ csi_test_wait_timeout }}"
-      loop:
-        - "{{ csi_test_pod_first }}"
-        - "{{ csi_test_pod_second }}"
-      when: not ansible_check_mode
+    - name: Clean up isolated CSI test resources
+      ansible.builtin.import_tasks: cleanup_storage_test.yml

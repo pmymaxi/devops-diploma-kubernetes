@@ -1,4 +1,5 @@
 ---
+# Проверка параметров конфигурации установки Jenkins
 - name: Validate Jenkins installation configuration
   ansible.builtin.assert:
     that:
@@ -6,22 +7,25 @@
       - jenkins_namespace | length > 0
       - jenkins_admin_password | length >= 16
     fail_msg: >-
-      Jenkins configuration is incomplete.
-      Provide JENKINS_ADMIN_PASSWORD with at least 16 characters.
+      Конфигурация Jenkins задана не полностью.
+      Укажите JENKINS_ADMIN_PASSWORD длиной не менее 16 символов.
   no_log: true
 
+# Проверка наличия файла параметров Helm Jenkins
 - name: Check Jenkins Helm values file
   ansible.builtin.stat:
     path: "{{ jenkins_values_file }}"
   register: jenkins_values_stat
 
+# Проверка корректности файла параметров Helm Jenkins
 - name: Validate Jenkins Helm values file
   ansible.builtin.assert:
     that:
       - jenkins_values_stat.stat.exists
       - jenkins_values_stat.stat.isreg
-    fail_msg: "Jenkins Helm values file does not exist."
+    fail_msg: "Не найден файл values для Helm-релиза Jenkins."
 
+# Получение сведений о PVC Jenkins
 - name: Read Jenkins persistent volume claim
   kubernetes.core.k8s_info:
     api_version: v1
@@ -31,6 +35,7 @@
     kubeconfig: "{{ jenkins_kubeconfig }}"
   register: jenkins_pvc_info
 
+# Проверка состояния и параметров PVC Jenkins
 - name: Validate Jenkins persistent volume claim
   ansible.builtin.assert:
     that:
@@ -40,8 +45,9 @@
       - "'ReadWriteOnce' in jenkins_pvc_info.resources[0].spec.accessModes"
       - jenkins_pvc_info.resources[0].spec.volumeName | length > 0
     fail_msg: >-
-      Jenkins PVC is not Bound or does not match the expected StorageClass.
+      PVC Jenkins не находится в состоянии Bound или не соответствует ожидаемому StorageClass.
 
+# Получение сведений о PV Jenkins
 - name: Read Jenkins persistent volume
   kubernetes.core.k8s_info:
     api_version: v1
@@ -50,6 +56,7 @@
     kubeconfig: "{{ jenkins_kubeconfig }}"
   register: jenkins_pv_info
 
+# Проверка параметров PV и CSI-драйвера
 - name: Validate Jenkins persistent volume
   ansible.builtin.assert:
     that:
@@ -57,8 +64,9 @@
       - jenkins_pv_info.resources[0].spec.persistentVolumeReclaimPolicy == jenkins_pv_reclaim_policy
       - jenkins_pv_info.resources[0].spec.csi.driver == jenkins_csi_driver
       - jenkins_pv_info.resources[0].spec.volumeMode == "Filesystem"
-    fail_msg: "Jenkins PV does not match the expected CSI configuration."
+    fail_msg: "PersistentVolume Jenkins не соответствует ожидаемой конфигурации CSI."
 
+# Получение IngressClass Traefik
 - name: Read Traefik IngressClass
   kubernetes.core.k8s_info:
     api_version: networking.k8s.io/v1
@@ -67,12 +75,14 @@
     kubeconfig: "{{ jenkins_kubeconfig }}"
   register: jenkins_ingress_class_info
 
+# Проверка наличия IngressClass Traefik
 - name: Validate Traefik IngressClass
   ansible.builtin.assert:
     that:
       - jenkins_ingress_class_info.resources | length == 1
-    fail_msg: "Required Traefik IngressClass was not found."
+    fail_msg: "Не найден обязательный IngressClass Traefik."
 
+# Создание Kubernetes Secret с учётными данными администратора Jenkins
 - name: Create Jenkins administrator credentials Secret
   kubernetes.core.k8s:
     state: present
@@ -89,6 +99,7 @@
         jenkins-admin-password: "{{ jenkins_admin_password | b64encode }}"
   no_log: true
 
+# Настройка Helm-репозитория Jenkins
 - name: Configure Jenkins Helm repository
   kubernetes.core.helm_repository:
     repo_name: "{{ jenkins_chart_repo_name }}"
@@ -97,6 +108,7 @@
     force_update: false
     binary_path: helm
 
+# Установка или обновление Helm-релиза Jenkins
 - name: Install or upgrade Jenkins Helm release
   kubernetes.core.helm:
     name: "{{ jenkins_release_name }}"
@@ -116,6 +128,7 @@
     atomic: true
   register: jenkins_helm_result
 
+# Получение сведений о StatefulSet контроллера Jenkins
 - name: Read Jenkins Controller StatefulSet
   kubernetes.core.k8s_info:
     api_version: apps/v1
@@ -125,19 +138,22 @@
     kubeconfig: "{{ jenkins_kubeconfig }}"
   register: jenkins_statefulset_info
 
+# Проверка готовности StatefulSet контроллера Jenkins
 - name: Validate Jenkins Controller readiness
   ansible.builtin.assert:
     that:
       - jenkins_statefulset_info.resources | length == 1
       - jenkins_statefulset_info.resources[0].status.readyReplicas | default(0) | int == 1
-    fail_msg: "Jenkins Controller StatefulSet is not ready."
+    fail_msg: "StatefulSet контроллера Jenkins не перешёл в состояние готовности."
 
+# Создание или обновление Ingress для Jenkins
 - name: Reconcile Jenkins Traefik Ingress
   kubernetes.core.k8s:
     state: present
     kubeconfig: "{{ jenkins_kubeconfig }}"
     src: "{{ jenkins_ingress_manifest }}"
 
+# Получение сведений об Ingress Jenkins
 - name: Read Jenkins Ingress
   kubernetes.core.k8s_info:
     api_version: networking.k8s.io/v1
@@ -147,6 +163,7 @@
     kubeconfig: "{{ jenkins_kubeconfig }}"
   register: jenkins_ingress_info
 
+# Проверка конфигурации Ingress Jenkins
 - name: Validate Jenkins Ingress
   ansible.builtin.assert:
     that:
@@ -154,13 +171,14 @@
       - jenkins_ingress_info.resources[0].spec.ingressClassName == jenkins_ingress_class
       - jenkins_ingress_path in
         (jenkins_ingress_info.resources[0].spec.rules[0].http.paths | map(attribute='path') | list)
-    fail_msg: "Jenkins Ingress does not match the expected configuration."
+    fail_msg: "Ingress Jenkins не соответствует ожидаемой конфигурации."
 
+# Вывод сведений об установленном Jenkins
 - name: Report Jenkins installation
   ansible.builtin.debug:
     msg:
-      - "Jenkins Helm release: {{ jenkins_release_name }}"
-      - "Chart version: {{ jenkins_chart_version }}"
-      - "Namespace: {{ jenkins_namespace }}"
-      - "Persistent claim: {{ jenkins_pvc_name }}"
-      - "Ingress: {{ jenkins_ingress_class }}{{ jenkins_ingress_path }}"
+      - "Helm-релиз Jenkins: {{ jenkins_release_name }}"
+      - "Версия chart: {{ jenkins_chart_version }}"
+      - "Пространство имён: {{ jenkins_namespace }}"
+      - "Запрос постоянного тома (PVC): {{ jenkins_pvc_name }}"
+      - "Маршрут Ingress: {{ jenkins_ingress_class }}{{ jenkins_ingress_path }}"

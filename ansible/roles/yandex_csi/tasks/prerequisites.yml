@@ -1,16 +1,19 @@
 ---
+# Проверка каталога конфигурации Terraform Foundation
 - name: Check Terraform Foundation directory
   ansible.builtin.stat:
     path: "{{ csi_terraform_dir }}"
   register: csi_terraform_dir_stat
 
+# Проверка корректности каталога Terraform Foundation
 - name: Validate Terraform Foundation directory
   ansible.builtin.assert:
     that:
       - csi_terraform_dir_stat.stat.exists
       - csi_terraform_dir_stat.stat.isdir
-    fail_msg: "Terraform Foundation directory does not exist: {{ csi_terraform_dir }}"
+    fail_msg: "Каталог Terraform Foundation не существует: {{ csi_terraform_dir }}"
 
+# Получение выходных параметров Terraform Foundation
 - name: Read Terraform Foundation outputs
   ansible.builtin.command:
     argv:
@@ -22,10 +25,12 @@
   changed_when: false
   check_mode: false
 
+# Разбор выходных параметров Terraform
 - name: Parse Terraform outputs
   ansible.builtin.set_fact:
     csi_terraform_outputs: "{{ csi_terraform_outputs_raw.stdout | from_json }}"
 
+# Проверка наличия обязательных выходных параметров Terraform
 - name: Validate required Terraform outputs
   ansible.builtin.assert:
     that:
@@ -33,8 +38,9 @@
       - csi_terraform_output_names.service_account_id in csi_terraform_outputs
       - csi_terraform_output_names.lockbox_secret_id in csi_terraform_outputs
       - csi_terraform_output_names.key_metadata in csi_terraform_outputs
-    fail_msg: "One or more required CSI Terraform outputs are missing."
+    fail_msg: "Отсутствует один или несколько обязательных выходных параметров Terraform для CSI."
 
+# Извлечение параметров CSI из выходных данных Terraform
 - name: Extract CSI configuration from Terraform outputs
   ansible.builtin.set_fact:
     csi_folder_id: "{{ csi_terraform_outputs[csi_terraform_output_names.folder_id].value }}"
@@ -42,6 +48,7 @@
     csi_lockbox_secret_id: "{{ csi_terraform_outputs[csi_terraform_output_names.lockbox_secret_id].value }}"
     csi_key_metadata: "{{ csi_terraform_outputs[csi_terraform_output_names.key_metadata].value }}"
 
+# Проверка метаданных CSI, полученных из Terraform
 - name: Validate CSI Terraform metadata
   ansible.builtin.assert:
     that:
@@ -51,8 +58,9 @@
       - csi_key_metadata.service_account_id == csi_service_account_id
       - csi_key_metadata.id | length > 0
       - csi_key_metadata.public_key | length > 0
-    fail_msg: "CSI Terraform output metadata is incomplete or inconsistent."
+    fail_msg: "Метаданные CSI в выходных параметрах Terraform неполны или противоречат друг другу."
 
+# Проверка доступности интерфейса командной строки Yandex Cloud
 - name: Check Yandex Cloud CLI
   ansible.builtin.command:
     argv:
@@ -61,18 +69,21 @@
   changed_when: false
   check_mode: false
 
+# Проверка файла kubeconfig
 - name: Check kubeconfig file
   ansible.builtin.stat:
     path: "{{ csi_kubeconfig }}"
   register: csi_kubeconfig_stat
 
+# Проверка корректности kubeconfig
 - name: Validate kubeconfig
   ansible.builtin.assert:
     that:
       - csi_kubeconfig_stat.stat.exists
       - csi_kubeconfig_stat.stat.isreg
-    fail_msg: "Kubernetes kubeconfig not found: {{ csi_kubeconfig }}"
+    fail_msg: "Файл kubeconfig Kubernetes не найден: {{ csi_kubeconfig }}"
 
+# Проверка подключения к API Kubernetes
 - name: Check Kubernetes API connectivity
   kubernetes.core.k8s_info:
     api_version: v1
@@ -81,8 +92,9 @@
     kubeconfig: "{{ csi_kubeconfig }}"
   register: csi_kube_system_namespace
 
+# Проверка доступности API Kubernetes
 - name: Validate Kubernetes API connectivity
   ansible.builtin.assert:
     that:
       - csi_kube_system_namespace.resources | length == 1
-    fail_msg: "Cannot find kube-system namespace through Kubernetes API."
+    fail_msg: "Не удалось обнаружить пространство имён kube-system через API Kubernetes."

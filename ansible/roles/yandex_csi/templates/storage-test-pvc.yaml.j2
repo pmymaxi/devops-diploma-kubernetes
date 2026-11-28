@@ -4,10 +4,12 @@ kind: PersistentVolumeClaim
 metadata:
   name: {{ csi_test_pvc_name }}
   namespace: {{ csi_test_namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ csi_test_owner_label }}
 spec:
   accessModes:
     - ReadWriteOnce
-  storageClassName: {{ csi_storage_class_name }}
+  storageClassName: {{ csi_test_storage_class_name }}
   resources:
     requests:
       storage: {{ csi_test_pvc_size }}

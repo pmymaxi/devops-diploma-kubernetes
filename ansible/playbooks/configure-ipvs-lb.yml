@@ -1,10 +1,16 @@
 ---
+# Настройка балансировки нагрузки IPVS для Traefik
 - name: Configure IPVS load balancing for Traefik
   hosts: nat
   become: true
   gather_facts: true
 
+  vars:
+    worker_nodes: >-
+      {{ groups['kube_node'] | map('extract', hostvars) | list }}
+
   tasks:
+    # Проверка параметров NAT Gateway и рабочих узлов
     - name: Validate NAT Gateway and backend variables
       ansible.builtin.assert:
         that:
@@ -13,8 +19,9 @@
           - >-
             worker_nodes | map(attribute='private_ip') | list | unique | length
             == worker_nodes | length
-        fail_msg: "Invalid NAT Gateway or worker configuration."
+        fail_msg: "Некорректная конфигурация NAT Gateway или рабочих узлов."
 
+    # Проверка наличия модулей IPVS
     - name: Verify IPVS modules
       ansible.builtin.command:
         argv:
@@ -22,18 +29,21 @@
       register: loaded_modules
       changed_when: false
 
+    # Проверка загрузки необходимых модулей IPVS
     - name: Assert required IPVS modules are loaded
       ansible.builtin.assert:
         that:
           - loaded_modules.stdout is search('(?m)^ip_vs\s')
           - loaded_modules.stdout is search('(?m)^ip_vs_rr\s')
 
+    # Проверка, что Keepalived остановлен перед настройкой
     - name: Ensure Keepalived remains stopped before configuration
       ansible.builtin.systemd:
         name: keepalived
         state: stopped
         enabled: false
 
+    # Развёртывание конфигурации IPVS для Keepalived
     - name: Deploy Keepalived IPVS configuration
       ansible.builtin.template:
         src: "{{ playbook_dir }}/../templates/keepalived-ipvs.conf.j2"
@@ -44,6 +54,7 @@
         backup: true
         validate: "keepalived --config-test --use-file=%s"
 
+    # Проверка установленной конфигурации Keepalived
     - name: Validate installed Keepalived configuration
       ansible.builtin.command:
         argv:
@@ -52,6 +63,7 @@
           - --use-file=/etc/keepalived/keepalived.conf
       changed_when: false
 
+    # Получение списка текущих служб IPVS
     - name: Display current IPVS services
       ansible.builtin.command:
         argv:
@@ -60,6 +72,7 @@
       register: ipvs_services
       changed_when: false
 
+    # Вывод текущей конфигурации IPVS
     - name: Show current IPVS configuration
       ansible.builtin.debug:
         var: ipvs_services.stdout_lines

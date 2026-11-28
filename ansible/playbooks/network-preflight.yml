@@ -1,9 +1,11 @@
 ---
+# Проверка связности узлов Kubernetes по внутренней сети
 - name: Check private connectivity between Kubernetes nodes
   hosts: all
   gather_facts: false
 
   tasks:
+    # Проверка доступности SSH-порта других узлов по внутренним IP-адресам
     - name: Check SSH port on peer nodes using private IP
       ansible.builtin.wait_for:
         host: "{{ hostvars[item]['ip'] }}"

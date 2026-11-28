@@ -1,4 +1,5 @@
 ---
+# Установка Jenkins в Kubernetes
 - name: Install Jenkins on Kubernetes
   hosts: localhost
   connection: local

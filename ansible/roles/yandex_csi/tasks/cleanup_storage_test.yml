@@ -1,0 +1,110 @@
+---
+# Удаляются только ресурсы теста в принадлежащем ему namespace.
+# Namespace и StorageClass сохраняются; рабочие ресурсы Jenkins не затрагиваются.
+- name: Read CSI test namespace before cleanup
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Namespace
+    name: "{{ csi_test_namespace }}"
+    kubeconfig: "{{ csi_kubeconfig }}"
+  register: csi_cleanup_namespace_info
+
+- name: Validate ownership of CSI test namespace before cleanup
+  ansible.builtin.assert:
+    that:
+      - csi_cleanup_namespace_info.resources[0].metadata.labels.get('app.kubernetes.io/managed-by', '') == csi_test_owner_label
+    fail_msg: >-
+      Namespace {{ csi_test_namespace }} is not labelled as managed by this CSI test.
+      Refusing to delete any resources from it.
+  when: csi_cleanup_namespace_info.resources | length > 0
+
+- name: Clean resources from the isolated CSI test namespace
+  when: csi_cleanup_namespace_info.resources | length > 0
+  block:
+    - name: Read CSI test Pods before cleanup
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        name: "{{ item }}"
+        namespace: "{{ csi_test_namespace }}"
+        kubeconfig: "{{ csi_kubeconfig }}"
+      loop:
+        - "{{ csi_test_pod_first }}"
+        - "{{ csi_test_pod_second }}"
+      register: csi_test_pod_cleanup_info
+
+    - name: Validate ownership of existing CSI test Pods
+      ansible.builtin.assert:
+        that:
+          - item.resources[0].metadata.labels.get('app.kubernetes.io/managed-by', '') == csi_test_owner_label
+        fail_msg: >-
+          Pod {{ item.item }} exists in {{ csi_test_namespace }} but is not labelled
+          as managed by this CSI test. Refusing to delete it.
+      loop: "{{ csi_test_pod_cleanup_info.results }}"
+      when: item.resources | length > 0
+
+    - name: Read CSI test PVC before cleanup
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: PersistentVolumeClaim
+        name: "{{ csi_test_pvc_name }}"
+        namespace: "{{ csi_test_namespace }}"
+        kubeconfig: "{{ csi_kubeconfig }}"
+      register: csi_test_pvc_cleanup_info
+
+    - name: Validate ownership of existing CSI test PVC
+      ansible.builtin.assert:
+        that:
+          - csi_test_pvc_cleanup_info.resources[0].metadata.labels.get('app.kubernetes.io/managed-by', '') == csi_test_owner_label
+          - csi_test_pvc_cleanup_info.resources[0].spec.storageClassName == csi_test_storage_class_name
+        fail_msg: >-
+          PVC {{ csi_test_namespace }}/{{ csi_test_pvc_name }} is not owned by this
+          isolated CSI test. Refusing to delete it.
+      when: csi_test_pvc_cleanup_info.resources | length > 0
+
+    - name: Remember PV created for the isolated CSI test
+      ansible.builtin.set_fact:
+        csi_test_old_pv_name: "{{ csi_test_pvc_cleanup_info.resources[0].spec.volumeName | default('') }}"
+      when: csi_test_pvc_cleanup_info.resources | length > 0
+
+    - name: Delete only the isolated CSI test Pods
+      kubernetes.core.k8s:
+        state: absent
+        api_version: v1
+        kind: Pod
+        name: "{{ item }}"
+        namespace: "{{ csi_test_namespace }}"
+        kubeconfig: "{{ csi_kubeconfig }}"
+        wait: true
+        wait_timeout: "{{ csi_test_wait_timeout }}"
+      loop:
+        - "{{ csi_test_pod_first }}"
+        - "{{ csi_test_pod_second }}"
+
+    - name: Delete only the isolated CSI test PVC
+      kubernetes.core.k8s:
+        state: absent
+        api_version: v1
+        kind: PersistentVolumeClaim
+        name: "{{ csi_test_pvc_name }}"
+        namespace: "{{ csi_test_namespace }}"
+        kubeconfig: "{{ csi_kubeconfig }}"
+        wait: true
+        wait_timeout: "{{ csi_test_wait_timeout }}"
+      when: csi_test_pvc_cleanup_info.resources | length > 0
+
+    - name: Wait for the test PV to be deleted by reclaimPolicy Delete
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: PersistentVolume
+        name: "{{ csi_test_old_pv_name }}"
+        kubeconfig: "{{ csi_kubeconfig }}"
+      register: csi_test_old_pv_info
+      until: csi_test_old_pv_info.resources | length == 0
+      retries: "{{ ((csi_test_wait_timeout | int) // (csi_test_wait_sleep | int)) | int }}"
+      delay: "{{ csi_test_wait_sleep }}"
+      when: csi_test_old_pv_name | length > 0
+
+    - name: Reset remembered CSI test PV name
+      ansible.builtin.set_fact:
+        csi_test_old_pv_name: ""

@@ -1,4 +1,5 @@
 ---
+# Применение ресурсов RBAC для CSI
 - name: Apply CSI RBAC resources
   kubernetes.core.k8s:
     state: present
@@ -9,6 +10,7 @@
         | from_yaml_all
       }}
 
+# Регистрация драйвера Yandex Cloud CSI
 - name: Register Yandex Cloud CSI Driver
   kubernetes.core.k8s:
     state: present
@@ -19,6 +21,7 @@
         | from_yaml
       }}
 
+# Развёртывание контроллера CSI
 - name: Deploy CSI Controller
   kubernetes.core.k8s:
     state: present
@@ -34,6 +37,7 @@
       status: "True"
     wait_timeout: "{{ csi_wait_timeout }}"
 
+# Развёртывание узлового компонента CSI
 - name: Deploy CSI Node Plugin
   kubernetes.core.k8s:
     state: present
@@ -46,9 +50,11 @@
     wait: "{{ not ansible_check_mode }}"
     wait_timeout: "{{ csi_wait_timeout }}"
 
+# Проверка регистрации CSI после развёртывания
 - name: Verify CSI registration after deployment
   when: not ansible_check_mode
   block:
+    # Получение списка узлов Kubernetes
     - name: Get Kubernetes Nodes
       kubernetes.core.k8s_info:
         api_version: v1
@@ -56,6 +62,7 @@
         kubeconfig: "{{ csi_kubeconfig }}"
       register: csi_kubernetes_nodes
 
+    # Ожидание регистрации драйвера CSI на всех узлах
     - name: Wait for CSI Driver registration on all nodes
       kubernetes.core.k8s_info:
         api_version: storage.k8s.io/v1
@@ -74,6 +81,7 @@
       retries: "{{ csi_wait_timeout // 5 }}"
       delay: 5
 
+    # Проверка наличия объектов CSINode для каждого узла Kubernetes
     - name: Verify CSINode objects exist for every Kubernetes Node
       ansible.builtin.assert:
         that:
@@ -82,8 +90,9 @@
             csi_csinodes.resources | map(attribute='metadata.name') | sort | list
             ==
             csi_kubernetes_nodes.resources | map(attribute='metadata.name') | sort | list
-        fail_msg: "CSI node registration is incomplete."
+        fail_msg: "Регистрация CSI на узлах выполнена не полностью."
 
+    # Проверка регистрации драйвера CSI на каждом узле
     - name: Verify CSI Driver registration on every node
       ansible.builtin.assert:
         that:
@@ -93,7 +102,7 @@
               | selectattr('name', 'equalto', csi_driver_name)
               | list | length
             ) == 1
-        fail_msg: "CSI Driver is not registered on node {{ item.metadata.name }}."
+        fail_msg: "Драйвер CSI не зарегистрирован на узле {{ item.metadata.name }}."
       loop: "{{ csi_csinodes.resources }}"
       loop_control:
         label: "{{ item.metadata.name }}"

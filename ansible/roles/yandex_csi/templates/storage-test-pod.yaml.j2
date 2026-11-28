@@ -6,10 +6,10 @@ metadata:
   namespace: {{ csi_test_namespace }}
   labels:
     app.kubernetes.io/name: csi-persistence-test
+    app.kubernetes.io/managed-by: {{ csi_test_owner_label }}
 spec:
   restartPolicy: Never
-  nodeSelector:
-    failure-domain.beta.kubernetes.io/zone: {{ csi_test_node_zone }}
+  automountServiceAccountToken: false
   containers:
     - name: storage-test
       image: {{ csi_test_image }}
@@ -20,7 +20,7 @@ spec:
         - sleep 3600
       volumeMounts:
         - name: persistent-storage
-          mountPath: {{ csi_test_mount_path }}
+          mountPath: "{{ csi_test_mount_path }}"
   volumes:
     - name: persistent-storage
       persistentVolumeClaim:
