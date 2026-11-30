@@ -43,6 +43,44 @@
       changed_when: false
       no_log: true
 
+    - name: Получение идентификатора Container Registry
+      ansible.builtin.command:
+        argv:
+          - "{{ wif_foundation_runner }}"
+          - output
+          - -raw
+          - container_registry_id
+      register: wif_registry_id
+      changed_when: false
+
+    - name: Проверка наличия права Jenkins на публикацию образов
+      ansible.builtin.shell: |
+        yc container registry list-access-bindings \
+          --id "{{ wif_registry_id.stdout }}" \
+          --no-pager |
+        grep -F 'container-registry.images.pusher' |
+        grep -F '{{ wif_sa_id.stdout }}' >/dev/null
+      args:
+        executable: /bin/bash
+      register: wif_registry_pusher_binding
+      changed_when: false
+      failed_when: false
+
+    - name: Предоставление Jenkins права публикации образов
+      ansible.builtin.command:
+        argv:
+          - yc
+          - container
+          - registry
+          - add-access-binding
+          - --id
+          - "{{ wif_registry_id.stdout }}"
+          - --role
+          - container-registry.images.pusher
+          - --service-account-id
+          - "{{ wif_sa_id.stdout }}"
+      when: wif_registry_pusher_binding.rc != 0
+
     - name: Получение имени бакета Cluster State
       ansible.builtin.command:
         argv:
@@ -181,6 +219,7 @@
             YC_SERVICE_ACCOUNT_ID: "{{ wif_sa_id.stdout }}"
             YC_CLOUD_ID: "{{ wif_cloud_id.stdout }}"
             YC_FOLDER_ID: "{{ wif_folder_id.stdout }}"
+            YC_REGISTRY_ID: "{{ wif_registry_id.stdout }}"
             YC_ZONE: "{{ wif_zone.stdout }}"
             YC_REGION: "{{ wif_zone.stdout | regex_replace('-[a-z]$', '') }}"
             YC_OIDC_AUDIENCE: ycaud
