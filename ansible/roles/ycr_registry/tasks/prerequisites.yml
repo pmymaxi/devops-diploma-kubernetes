@@ -1,0 +1,89 @@
+---
+# Проверка каталога Terraform Foundation
+- name: Проверить каталог Terraform Foundation
+  ansible.builtin.stat:
+    path: "{{ ycr_terraform_dir }}"
+  register: ycr_terraform_dir_stat
+
+- name: Проверить корректность каталога Terraform Foundation
+  ansible.builtin.assert:
+    that:
+      - ycr_terraform_dir_stat.stat.exists
+      - ycr_terraform_dir_stat.stat.isdir
+    fail_msg: "Каталог Terraform Foundation не найден: {{ ycr_terraform_dir }}"
+
+# Получение выходных параметров Terraform
+- name: Получить выходные параметры Terraform Foundation
+  ansible.builtin.command:
+    argv:
+      - "{{ ycr_terraform_binary }}"
+      - "-chdir={{ ycr_terraform_dir }}"
+      - output
+      - -json
+  register: ycr_terraform_outputs_raw
+  changed_when: false
+  check_mode: false
+
+- name: Разобрать выходные параметры Terraform
+  ansible.builtin.set_fact:
+    ycr_terraform_outputs: "{{ ycr_terraform_outputs_raw.stdout | from_json }}"
+
+# Проверка обязательных выходных параметров
+- name: Проверить наличие выходных параметров YCR
+  ansible.builtin.assert:
+    that:
+      - ycr_terraform_output_names.lockbox_secret_id in ycr_terraform_outputs
+      - ycr_terraform_output_names.key_metadata in ycr_terraform_outputs
+    fail_msg: "В Terraform Foundation отсутствуют необходимые outputs для YCR."
+
+# Извлечение метаданных ключа и идентификатора Lockbox
+- name: Извлечь параметры авторизации YCR
+  ansible.builtin.set_fact:
+    ycr_lockbox_secret_id: "{{ ycr_terraform_outputs[ycr_terraform_output_names.lockbox_secret_id].value }}"
+    ycr_key_metadata: "{{ ycr_terraform_outputs[ycr_terraform_output_names.key_metadata].value }}"
+
+- name: Проверить метаданные сервисного аккаунта YCR
+  ansible.builtin.assert:
+    that:
+      - ycr_lockbox_secret_id | length > 0
+      - ycr_key_metadata.id | length > 0
+      - ycr_key_metadata.service_account_id | length > 0
+      - ycr_key_metadata.public_key | length > 0
+    fail_msg: "Метаданные сервисного аккаунта YCR неполные."
+
+# Проверка Yandex Cloud CLI
+- name: Проверить Yandex Cloud CLI
+  ansible.builtin.command:
+    argv:
+      - "{{ ycr_yc_binary }}"
+      - --version
+  changed_when: false
+  check_mode: false
+
+# Проверка kubeconfig
+- name: Проверить наличие kubeconfig
+  ansible.builtin.stat:
+    path: "{{ ycr_kubeconfig }}"
+  register: ycr_kubeconfig_stat
+
+- name: Проверить корректность kubeconfig
+  ansible.builtin.assert:
+    that:
+      - ycr_kubeconfig_stat.stat.exists
+      - ycr_kubeconfig_stat.stat.isreg
+    fail_msg: "Kubeconfig не найден: {{ ycr_kubeconfig }}"
+
+# Проверка подключения к Kubernetes API
+- name: Проверить доступность пространства имён приложения
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Namespace
+    name: "{{ ycr_namespace }}"
+    kubeconfig: "{{ ycr_kubeconfig }}"
+  register: ycr_namespace_info
+
+- name: Проверить существование пространства имён приложения
+  ansible.builtin.assert:
+    that:
+      - ycr_namespace_info.resources | length == 1
+    fail_msg: "Namespace {{ ycr_namespace }} не найден в Kubernetes."

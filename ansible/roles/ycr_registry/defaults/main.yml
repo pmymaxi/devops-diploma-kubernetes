@@ -1,0 +1,26 @@
+---
+# Параметры Yandex Container Registry
+ycr_registry_server: cr.yandex
+ycr_namespace: devops-demo
+ycr_pull_secret_name: ycr-pull-secret
+ycr_docker_username: json_key
+
+# Параметры Terraform Foundation
+ycr_terraform_binary: terraform
+ycr_terraform_dir: >-
+  {{ lookup('env', 'TF_FOUNDATION_DIR') |
+     default(role_path ~ '/../../../../devops-diploma-infrastructure/bootstrap/foundation', true) }}
+
+ycr_terraform_output_names:
+  lockbox_secret_id: k8s_ycr_puller_lockbox_secret_id
+  key_metadata: k8s_ycr_puller_key_metadata
+
+# Параметры Yandex Cloud CLI и Lockbox
+ycr_yc_binary: yc
+ycr_yc_profile: ""
+ycr_lockbox_private_key_entry: private_key
+
+# Подключение к Kubernetes
+ycr_kubeconfig: >-
+  {{ lookup('env', 'KUBECONFIG') |
+     default(lookup('env', 'HOME') ~ '/.kube/devops-diploma-selfhosted.yaml', true) }}

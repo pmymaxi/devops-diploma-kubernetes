@@ -1,0 +1,8 @@
+---
+# Проверка предварительных условий
+- name: Проверить предварительные условия
+  ansible.builtin.import_tasks: prerequisites.yml
+
+# Получение ключа и настройка авторизации Kubernetes
+- name: Настроить авторизацию Yandex Container Registry
+  ansible.builtin.import_tasks: credentials.yml
