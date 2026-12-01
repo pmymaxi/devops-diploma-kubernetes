@@ -1,0 +1,136 @@
+---
+# Настройка адреса сбора метрик kube-proxy
+
+- name: Настроить endpoint метрик kube-proxy
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    kube_proxy_metrics_bind_address: "0.0.0.0:10249"
+    kube_proxy_metrics_kubeconfig: >-
+      {{ lookup('env', 'KUBECONFIG') |
+         default(lookup('env', 'HOME') ~ '/.kube/devops-diploma-selfhosted.yaml', true) }}
+
+  tasks:
+    # Получение текущей конфигурации kube-proxy
+    - name: Получить ConfigMap kube-proxy
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: ConfigMap
+        name: kube-proxy
+        namespace: kube-system
+        kubeconfig: "{{ kube_proxy_metrics_kubeconfig }}"
+      register: kube_proxy_configmap
+
+    # Проверка наличия конфигурации
+    - name: Проверить наличие ConfigMap
+      ansible.builtin.assert:
+        that:
+          - kube_proxy_configmap.resources | length == 1
+          - "'config.conf' in kube_proxy_configmap.resources[0].data"
+        fail_msg: "Не удалось получить конфигурацию kube-proxy."
+
+    # Разбор существующей YAML-конфигурации
+    - name: Прочитать текущую конфигурацию
+      ansible.builtin.set_fact:
+        kube_proxy_config_current: >-
+          {{ kube_proxy_configmap.resources[0].data['config.conf'] | from_yaml }}
+
+    # Проверка версии API и типа конфигурации
+    - name: Проверить формат конфигурации
+      ansible.builtin.assert:
+        that:
+          - kube_proxy_config_current.apiVersion == 'kubeproxy.config.k8s.io/v1alpha1'
+          - kube_proxy_config_current.kind == 'KubeProxyConfiguration'
+        fail_msg: "Неизвестный формат конфигурации kube-proxy."
+
+    # Подготовка обновлённой конфигурации
+    - name: Подготовить адрес metrics endpoint
+      ansible.builtin.set_fact:
+        kube_proxy_config_updated: >-
+          {{ kube_proxy_config_current |
+             combine({'metricsBindAddress': kube_proxy_metrics_bind_address}) }}
+        kube_proxy_config_changed: >-
+          {{ (kube_proxy_config_current.metricsBindAddress | default('')) !=
+             kube_proxy_metrics_bind_address }}
+
+    # Обновление только параметра metricsBindAddress
+    - name: Обновить ConfigMap kube-proxy
+      kubernetes.core.k8s:
+        state: patched
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: kube-proxy
+            namespace: kube-system
+          data:
+            config.conf: "{{ kube_proxy_config_updated | to_nice_yaml(indent=2) }}"
+        kubeconfig: "{{ kube_proxy_metrics_kubeconfig }}"
+      when: kube_proxy_config_changed | bool
+
+    # Изменение шаблона Pod для перезапуска kube-proxy
+    - name: Обновить ревизию DaemonSet kube-proxy
+      kubernetes.core.k8s:
+        state: patched
+        definition:
+          apiVersion: apps/v1
+          kind: DaemonSet
+          metadata:
+            name: kube-proxy
+            namespace: kube-system
+          spec:
+            template:
+              metadata:
+                annotations:
+                  devops-diploma.io/kube-proxy-config-sha: >-
+                    {{ kube_proxy_config_updated | to_json | hash('sha256') }}
+        kubeconfig: "{{ kube_proxy_metrics_kubeconfig }}"
+      when: kube_proxy_config_changed | bool
+
+    # Ожидание завершения обновления на всех узлах
+    - name: Дождаться обновления kube-proxy
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - -n
+          - kube-system
+          - rollout
+          - status
+          - daemonset/kube-proxy
+          - --timeout=180s
+      environment:
+        KUBECONFIG: "{{ kube_proxy_metrics_kubeconfig }}"
+      changed_when: false
+      when: kube_proxy_config_changed | bool
+
+    # Повторное получение конфигурации после обновления
+    - name: Повторно прочитать ConfigMap kube-proxy
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: ConfigMap
+        name: kube-proxy
+        namespace: kube-system
+        kubeconfig: "{{ kube_proxy_metrics_kubeconfig }}"
+      register: kube_proxy_configmap_final
+
+    # Проверка фактического значения
+    - name: Проверить адрес metrics endpoint
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              kube_proxy_configmap_final.resources[0].data['config.conf']
+              | from_yaml
+            ).metricsBindAddress == kube_proxy_metrics_bind_address
+        success_msg: "Адрес metrics endpoint kube-proxy настроен корректно."
+
+    # Вывод результата
+    - name: Вывести результат настройки
+      ansible.builtin.debug:
+        msg:
+          - "Metrics endpoint: {{ kube_proxy_metrics_bind_address }}"
+          - "ConfigMap: kube-system/kube-proxy"
+          - "Обновление выполнено через Ansible."

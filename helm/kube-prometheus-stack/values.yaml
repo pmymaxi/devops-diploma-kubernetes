@@ -22,6 +22,10 @@ alertmanager:
 
 grafana:
   enabled: true
+  # Путь сбора метрик с учётом работы Grafana в подкаталоге.
+  serviceMonitor:
+    enabled: true
+    path: /grafana/metrics
 
   admin:
     existingSecret: grafana-admin-credentials

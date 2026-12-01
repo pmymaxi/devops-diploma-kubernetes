@@ -66,13 +66,7 @@
     release_namespace: "{{ monitoring_namespace }}"
     release_state: present
     create_namespace: true
-    values_files:
-      - "{{ monitoring_values_file }}"
-    values:
-      grafana:
-        "grafana.ini":
-          server:
-            domain: "{{ monitoring_grafana_domain }}"
+    values: "{{ lookup('file', monitoring_values_file) | from_yaml | combine({'grafana': {'grafana.ini': {'server': {'domain': monitoring_grafana_domain}}}}, recursive=True) }}"
     reset_values: true
     kubeconfig: "{{ monitoring_kubeconfig }}"
     binary_path: helm
