@@ -1,36 +1,61 @@
 ---
-- name: Настройка Kubernetes-агента Jenkins с Workload Identity
+- name: Настройка Kubernetes-агента Jenkins с Workload Identity для Main Terraform
   hosts: localhost
   connection: local
   gather_facts: false
 
   vars:
     wif_infra_root: "{{ playbook_dir }}/../../../devops-diploma-infrastructure"
-    wif_cluster_root: "{{ wif_infra_root }}/bootstrap/cluster"
-    wif_foundation_runner: "{{ wif_infra_root }}/bootstrap/foundation/terraform.sh"
+    wif_main_root: "{{ wif_infra_root }}/main"
+    wif_main_runner_inputs: "{{ wif_main_root }}/main.auto.tfvars.json"
+    wif_main_personal_inputs: "{{ wif_main_root }}/personal.auto.tfvars"
+    wif_main_backend: "{{ wif_main_root }}/backend.hcl"
+    wif_jwks_file: "{{ wif_main_root }}/.generated/cluster-jwks.json"
+
     wif_identity_runner: "{{ wif_infra_root }}/bootstrap/jenkins-identity/terraform.sh"
+
     wif_namespace: jenkins
     wif_service_account: jenkins-infra
     wif_configmap: jenkins-wif-config
     wif_secret: jenkins-terraform-inputs
-    wif_kubeconfig: "{{ lookup('env', 'KUBECONFIG') | default(lookup('env', 'HOME') ~ '/.kube/devops-diploma-selfhosted.yaml', true) }}"
+
+    wif_kubeconfig: >-
+      {{ lookup('env', 'KUBECONFIG') |
+         default(lookup('env', 'HOME') ~ '/.kube/devops-diploma-selfhosted.yaml', true) }}
+
+    wif_aws_credentials: "{{ lookup('env', 'HOME') }}/.aws/credentials"
 
   tasks:
-    - name: Проверка наличия локальных входных файлов Terraform
+    - name: Проверка наличия входных файлов Main Terraform
       ansible.builtin.stat:
         path: "{{ item }}"
       loop:
-        - "{{ wif_cluster_root }}/nodes.auto.tfvars.json"
-        - "{{ wif_cluster_root }}/project.auto.tfvars.json"
-        - "{{ wif_cluster_root }}/personal.auto.tfvars"
+        - "{{ wif_main_runner_inputs }}"
+        - "{{ wif_main_personal_inputs }}"
+        - "{{ wif_main_backend }}"
+        - "{{ wif_jwks_file }}"
       register: wif_input_stats
 
-    - name: Проверка наличия всех входных файлов Terraform
+    - name: Проверка наличия всех входных файлов Main Terraform
       ansible.builtin.assert:
         that:
-          - wif_input_stats.results | length == 3
-          - wif_input_stats.results | selectattr('stat.exists') | list | length == 3
-        fail_msg: "Не найдены локальные tfvars Cluster. Проверь bootstrap/cluster."
+          - wif_input_stats.results | length == 4
+          - wif_input_stats.results | selectattr('stat.exists') | list | length == 4
+        fail_msg: >-
+          Не найдены необходимые входные файлы Main Terraform,
+          backend.hcl или cluster-jwks.json. Проверь каталог main.
+
+    - name: Проверка наличия AWS credentials для чтения Main State
+      ansible.builtin.stat:
+        path: "{{ wif_aws_credentials }}"
+      register: wif_aws_credentials_stat
+
+    - name: Проверка AWS credentials
+      ansible.builtin.assert:
+        that:
+          - wif_aws_credentials_stat.stat.exists
+          - wif_aws_credentials_stat.stat.isreg
+        fail_msg: "Не найден файл AWS credentials для доступа к Main Terraform State."
 
     - name: Получение идентификатора IAM-сервисного аккаунта Jenkins
       ansible.builtin.command:
@@ -43,18 +68,132 @@
       changed_when: false
       no_log: true
 
-    - name: Получение идентификатора Container Registry
+    - name: Чтение входных переменных Main Terraform
+      ansible.builtin.slurp:
+        src: "{{ wif_main_runner_inputs }}"
+      register: wif_main_tfvars
+      no_log: true
+
+    - name: Разбор входных переменных Main Terraform
+      ansible.builtin.set_fact:
+        wif_main_vars: "{{ wif_main_tfvars.content | b64decode | from_json }}"
+      no_log: true
+
+    - name: Чтение персональных переменных Main Terraform
+      ansible.builtin.slurp:
+        src: "{{ wif_main_personal_inputs }}"
+      register: wif_personal_tfvars
+      no_log: true
+
+    - name: Извлечение идентификаторов облака и каталога и SSH-пути
       ansible.builtin.command:
         argv:
-          - "{{ wif_foundation_runner }}"
+          - python3
+          - -c
+          - |
+            import json
+            import os
+            import re
+            import sys
+
+            content = open(sys.argv[1], encoding="utf-8").read()
+
+            def read_string(name):
+                match = re.search(
+                    rf'(?m)^\s*{re.escape(name)}\s*=\s*"([^"]+)"',
+                    content
+                )
+                if not match:
+                    raise SystemExit(f"Не найдена переменная {name}")
+                return os.path.expandvars(os.path.expanduser(match.group(1)))
+
+            print(json.dumps({
+                "cloud_id": read_string("cloud_id"),
+                "folder_id": read_string("folder_id"),
+                "ssh_public_key_path": read_string("ssh_public_key_path")
+            }))
+          - "{{ wif_main_personal_inputs }}"
+      register: wif_personal_values_raw
+      changed_when: false
+      no_log: true
+
+    - name: Сохранение персональных параметров Main Terraform
+      ansible.builtin.set_fact:
+        wif_personal_values: "{{ wif_personal_values_raw.stdout | from_json }}"
+      no_log: true
+
+    - name: Проверка обязательных параметров Main Terraform
+      ansible.builtin.assert:
+        that:
+          - wif_main_vars.foundation.main_state_bucket_name is defined
+          - wif_main_vars.foundation.main_state_bucket_name | length > 0
+          - wif_main_vars.foundation.jenkins_service_account_id is defined
+          - wif_main_vars.foundation.jenkins_service_account_id == wif_sa_id.stdout
+          - wif_main_vars.foundation.kubernetes_oidc_audience is defined
+          - wif_main_vars.foundation.kubernetes_oidc_audience == 'ycaud'
+          - wif_main_vars.foundation.default_zone is defined
+          - wif_main_vars.foundation.object_storage_endpoint is defined
+          - wif_personal_values.cloud_id | length > 0
+          - wif_personal_values.folder_id | length > 0
+          - wif_personal_values.ssh_public_key_path | length > 0
+        fail_msg: >-
+          В Main Terraform отсутствуют обязательные параметры
+          для настройки WIF Jenkins.
+
+    - name: Чтение ключа Main Terraform backend
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import re
+            import sys
+
+            content = open(sys.argv[1], encoding="utf-8").read()
+            match = re.search(
+                r'(?m)^\s*key\s*=\s*"([^"]+)"',
+                content
+            )
+
+            if not match:
+                raise SystemExit("Не найден key в backend.hcl")
+
+            print(match.group(1))
+          - "{{ wif_main_backend }}"
+      register: wif_main_state_key
+      changed_when: false
+
+    - name: Проверка Main State key
+      ansible.builtin.assert:
+        that:
+          - wif_main_state_key.stdout == 'main/terraform.tfstate'
+        fail_msg: "Main backend настроен на неожиданный ключ Terraform State."
+
+    - name: Получение Container Registry ID из Main Terraform State
+      ansible.builtin.command:
+        argv:
+          - terraform
+          - "-chdir={{ wif_main_root }}"
           - output
           - -raw
           - container_registry_id
+      environment:
+        AWS_PROFILE: default
+        AWS_SHARED_CREDENTIALS_FILE: "{{ wif_aws_credentials }}"
+        AWS_SDK_LOAD_CONFIG: "1"
+        AWS_EC2_METADATA_DISABLED: "true"
       register: wif_registry_id
       changed_when: false
 
+    - name: Проверка Container Registry ID
+      ansible.builtin.assert:
+        that:
+          - wif_registry_id.stdout | length > 0
+        fail_msg: "Не удалось получить container_registry_id из Main Terraform State."
+
     - name: Проверка наличия права Jenkins на публикацию образов
       ansible.builtin.shell: |
+        set -o pipefail
         yc container registry list-access-bindings \
           --id "{{ wif_registry_id.stdout }}" \
           --no-pager |
@@ -65,6 +204,7 @@
       register: wif_registry_pusher_binding
       changed_when: false
       failed_when: false
+      no_log: true
 
     - name: Предоставление Jenkins права публикации образов
       ansible.builtin.command:
@@ -80,111 +220,6 @@
           - --service-account-id
           - "{{ wif_sa_id.stdout }}"
       when: wif_registry_pusher_binding.rc != 0
-
-    - name: Получение имени бакета Cluster State
-      ansible.builtin.command:
-        argv:
-          - "{{ wif_foundation_runner }}"
-          - output
-          - -raw
-          - cluster_state_bucket_name
-      register: wif_cluster_bucket
-      changed_when: false
-      no_log: true
-
-    - name: Получение имени бакета контракта Foundation
-      ansible.builtin.command:
-        argv:
-          - "{{ wif_foundation_runner }}"
-          - output
-          - -raw
-          - foundation_contract_bucket_name
-      register: wif_contract_bucket
-      changed_when: false
-      no_log: true
-
-    - name: Получение ключа объекта контракта Foundation
-      ansible.builtin.command:
-        argv:
-          - "{{ wif_foundation_runner }}"
-          - output
-          - -raw
-          - foundation_contract_object_key
-      register: wif_contract_key
-      changed_when: false
-      no_log: true
-
-    - name: Получение идентификатора облака Yandex Cloud
-      ansible.builtin.command:
-        argv: [yc, config, get, cloud-id]
-      register: wif_cloud_id
-      changed_when: false
-      no_log: true
-
-    - name: Получение идентификатора папки Yandex Cloud
-      ansible.builtin.command:
-        argv: [yc, config, get, folder-id]
-      register: wif_folder_id
-      changed_when: false
-      no_log: true
-
-    - name: Получение зоны Compute по умолчанию
-      ansible.builtin.command:
-        argv: [yc, config, get, compute-default-zone]
-      register: wif_zone
-      changed_when: false
-      no_log: true
-
-    - name: Чтение переменных Terraform проекта
-      ansible.builtin.slurp:
-        src: "{{ wif_cluster_root }}/project.auto.tfvars.json"
-      register: wif_project_tfvars
-      no_log: true
-
-    - name: Разбор переменных Terraform проекта
-      ansible.builtin.set_fact:
-        wif_project_vars: "{{ wif_project_tfvars.content | b64decode | from_json }}"
-      no_log: true
-
-    - name: Определение пути к публичному SSH-ключу из personal.auto.tfvars
-      ansible.builtin.command:
-        argv:
-          - python3
-          - -c
-          - |
-            import os
-            import re
-            import sys
-
-            text = open(sys.argv[1], encoding="utf-8").read()
-            match = re.search(
-                r'(?m)^\s*ssh_public_key_path\s*=\s*"([^"]+)"',
-                text
-            )
-            if not match:
-                raise SystemExit("ssh_public_key_path not found in personal.auto.tfvars")
-            print(os.path.expandvars(os.path.expanduser(match.group(1))))
-          - "{{ wif_cluster_root }}/personal.auto.tfvars"
-      register: wif_ssh_public_key_path
-      changed_when: false
-      no_log: true
-
-    - name: Чтение переменных Terraform для узлов кластера
-      ansible.builtin.slurp:
-        src: "{{ wif_cluster_root }}/nodes.auto.tfvars.json"
-      register: wif_nodes_tfvars
-      no_log: true
-
-    - name: Чтение персональных переменных Terraform
-      ansible.builtin.slurp:
-        src: "{{ wif_cluster_root }}/personal.auto.tfvars"
-      register: wif_personal_tfvars
-      no_log: true
-
-    - name: Чтение публичного SSH-ключа
-      ansible.builtin.slurp:
-        src: "{{ wif_ssh_public_key_path.stdout }}"
-      register: wif_ssh_public_key
       no_log: true
 
     - name: Создание отдельного ServiceAccount Jenkins для WIF
@@ -203,7 +238,7 @@
               app.kubernetes.io/component: infrastructure-agent
           automountServiceAccountToken: false
 
-    - name: Создание несекретной конфигурации WIF для Jenkins
+    - name: Создание несекретной конфигурации WIF для Jenkins Main
       kubernetes.core.k8s:
         state: present
         kubeconfig: "{{ wif_kubeconfig }}"
@@ -217,19 +252,44 @@
               app.kubernetes.io/managed-by: ansible
           data:
             YC_SERVICE_ACCOUNT_ID: "{{ wif_sa_id.stdout }}"
-            YC_CLOUD_ID: "{{ wif_cloud_id.stdout }}"
-            YC_FOLDER_ID: "{{ wif_folder_id.stdout }}"
+            YC_CLOUD_ID: "{{ wif_personal_values.cloud_id }}"
+            YC_FOLDER_ID: "{{ wif_personal_values.folder_id }}"
+            YC_ZONE: "{{ wif_main_vars.foundation.default_zone }}"
+            YC_REGION: "{{ wif_main_vars.foundation.default_zone | regex_replace('-[a-z]$', '') }}"
+            YC_OIDC_AUDIENCE: "{{ wif_main_vars.foundation.kubernetes_oidc_audience }}"
+            YC_OBJECT_STORAGE_ENDPOINT: "{{ wif_main_vars.foundation.object_storage_endpoint }}"
+            MAIN_STATE_BUCKET: "{{ wif_main_vars.foundation.main_state_bucket_name }}"
+            MAIN_STATE_KEY: "{{ wif_main_state_key.stdout }}"
             YC_REGISTRY_ID: "{{ wif_registry_id.stdout }}"
-            YC_ZONE: "{{ wif_zone.stdout }}"
-            YC_REGION: "{{ wif_zone.stdout | regex_replace('-[a-z]$', '') }}"
-            YC_OIDC_AUDIENCE: ycaud
-            YC_OBJECT_STORAGE_ENDPOINT: "{{ wif_project_vars.object_storage_endpoint }}"
-            CLUSTER_STATE_BUCKET: "{{ wif_cluster_bucket.stdout }}"
-            CLUSTER_STATE_KEY: terraform.tfstate
-            FOUNDATION_CONTRACT_BUCKET: "{{ wif_contract_bucket.stdout }}"
-            FOUNDATION_CONTRACT_KEY: "{{ wif_contract_key.stdout }}"
 
-    - name: Создание Secret с входными параметрами Terraform для Jenkins
+    - name: Чтение публичного SSH-ключа для Jenkins
+      ansible.builtin.slurp:
+        src: "{{ wif_personal_values.ssh_public_key_path }}"
+      register: wif_ssh_public_key
+      no_log: true
+
+    - name: Чтение Kubernetes JWKS для Jenkins WIF
+      ansible.builtin.slurp:
+        src: "{{ wif_jwks_file }}"
+      register: wif_cluster_jwks
+      no_log: true
+
+    - name: Разбор JSON Kubernetes JWKS
+      ansible.builtin.set_fact:
+        wif_cluster_jwks_json: "{{ wif_cluster_jwks.content | b64decode | from_json }}"
+      no_log: true
+
+    - name: Проверка содержимого Kubernetes JWKS
+      ansible.builtin.assert:
+        that:
+          - wif_cluster_jwks_json is mapping
+          - "'keys' in wif_cluster_jwks_json"
+          - wif_cluster_jwks_json['keys'] | length > 0
+          - wif_ssh_public_key.content | length > 0
+        fail_msg: >-
+          JWKS не содержит ключей либо отсутствует публичный SSH-ключ.
+
+    - name: Создание Secret с входными параметрами Main Terraform для Jenkins
       kubernetes.core.k8s:
         state: present
         kubeconfig: "{{ wif_kubeconfig }}"
@@ -243,16 +303,65 @@
               app.kubernetes.io/managed-by: ansible
           type: Opaque
           data:
-            nodes.auto.tfvars.json: "{{ wif_nodes_tfvars.content }}"
-            project.auto.tfvars.json: "{{ wif_project_tfvars.content }}"
+            main.auto.tfvars.json: "{{ wif_main_tfvars.content }}"
             personal.auto.tfvars: "{{ wif_personal_tfvars.content }}"
             ssh-public-key.pub: "{{ wif_ssh_public_key.content }}"
+            cluster-jwks.json: "{{ wif_cluster_jwks.content }}"
       no_log: true
+
+    - name: Получение текущего Kubernetes Secret Jenkins
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - --kubeconfig
+          - "{{ wif_kubeconfig }}"
+          - -n
+          - "{{ wif_namespace }}"
+          - get
+          - secret
+          - "{{ wif_secret }}"
+          - -o
+          - json
+      register: wif_existing_secret
+      changed_when: false
+      no_log: true
+
+    - name: Получение списка ключей Secret Jenkins
+      ansible.builtin.set_fact:
+        wif_existing_secret_keys: >-
+          {{
+            ((wif_existing_secret.stdout | from_json).data | default({}))
+            | dict2items
+            | map(attribute='key')
+            | list
+          }}
+
+    - name: Удаление устаревших входных файлов из Secret Jenkins
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - --kubeconfig
+          - "{{ wif_kubeconfig }}"
+          - -n
+          - "{{ wif_namespace }}"
+          - patch
+          - secret
+          - "{{ wif_secret }}"
+          - --type=merge
+          - --patch
+          - '{"data":{"nodes.auto.tfvars.json":null,"project.auto.tfvars.json":null}}'
+      when: >-
+        'nodes.auto.tfvars.json' in wif_existing_secret_keys or
+        'project.auto.tfvars.json' in wif_existing_secret_keys
+      changed_when: true
 
     - name: Вывод сведений о конфигурации WIF-агента Jenkins
       ansible.builtin.debug:
         msg:
           - "ServiceAccount: {{ wif_service_account }}"
           - "ConfigMap: {{ wif_configmap }}"
-          - "Terraform input Secret: {{ wif_secret }}"
+          - "Secret: {{ wif_secret }}"
+          - "Terraform root: main"
+          - "Terraform State: {{ wif_main_state_key.stdout }}"
+          - "Container Registry: {{ wif_registry_id.stdout }}"
           - "Controller and default Jenkins agents were not changed."

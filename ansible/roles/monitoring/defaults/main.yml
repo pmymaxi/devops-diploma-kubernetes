@@ -20,8 +20,8 @@ monitoring_kubeconfig: >-
 # Базовая инфраструктура Terraform
 monitoring_terraform_binary: terraform
 monitoring_terraform_dir: >-
-  {{ lookup('env', 'TF_FOUNDATION_DIR') |
-     default(role_path ~ '/../../../../01-infrastructure/bootstrap/foundation', true) }}
+  {{ lookup('env', 'TF_MAIN_DIR') |
+     default(role_path ~ '/../../../../devops-diploma-infrastructure/main', true) }}
 
 monitoring_public_ip_output: nat_instance_public_ip
 

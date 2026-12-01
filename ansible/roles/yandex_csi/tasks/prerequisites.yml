@@ -1,20 +1,20 @@
 ---
-# Проверка каталога конфигурации Terraform Foundation
-- name: Check Terraform Foundation directory
+# Проверка каталога конфигурации Terraform Main
+- name: Check Terraform Main directory
   ansible.builtin.stat:
     path: "{{ csi_terraform_dir }}"
   register: csi_terraform_dir_stat
 
-# Проверка корректности каталога Terraform Foundation
-- name: Validate Terraform Foundation directory
+# Проверка корректности каталога Terraform Main
+- name: Validate Terraform Main directory
   ansible.builtin.assert:
     that:
       - csi_terraform_dir_stat.stat.exists
       - csi_terraform_dir_stat.stat.isdir
-    fail_msg: "Каталог Terraform Foundation не существует: {{ csi_terraform_dir }}"
+    fail_msg: "Каталог Terraform Main не существует: {{ csi_terraform_dir }}"
 
-# Получение выходных параметров Terraform Foundation
-- name: Read Terraform Foundation outputs
+# Получение выходных параметров Terraform Main
+- name: Read Terraform Main outputs
   ansible.builtin.command:
     argv:
       - "{{ csi_terraform_binary }}"

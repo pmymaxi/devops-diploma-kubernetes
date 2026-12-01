@@ -14,7 +14,7 @@
 
 ## Источники данных
 
-Роль использует выходные параметры Terraform Foundation:
+Роль использует выходные параметры Terraform Main:
 
 - `k8s_ycr_puller_lockbox_secret_id`
 - `k8s_ycr_puller_key_metadata`
@@ -33,11 +33,11 @@
 | `ycr_namespace` | Namespace приложения |
 | `ycr_pull_secret_name` | Имя Kubernetes Secret |
 | `ycr_docker_username` | Имя пользователя Registry |
-| `ycr_terraform_dir` | Каталог Terraform Foundation |
+| `ycr_terraform_dir` | Каталог Terraform Main |
 | `ycr_kubeconfig` | Путь к kubeconfig |
 | `ycr_yc_profile` | Необязательный профиль Yandex Cloud CLI |
 
-Каталог Terraform Foundation можно передать через `TF_FOUNDATION_DIR`, путь к kubeconfig — через `KUBECONFIG`.
+Каталог Terraform Main можно передать через `TF_MAIN_DIR`, путь к kubeconfig — через `KUBECONFIG`.
 
 ## Запуск
 
@@ -45,7 +45,7 @@
 
 ```bash
 export KUBECONFIG="$HOME/.kube/devops-diploma-selfhosted.yaml"
-export TF_FOUNDATION_DIR="/путь/к/devops-diploma-infrastructure/bootstrap/foundation"
+export TF_MAIN_DIR="/путь/к/devops-diploma-infrastructure/main"
 
 ansible-playbook -i 'localhost,' \
   playbooks/configure-ycr-pull-secret.yml

@@ -1,19 +1,19 @@
 ---
-# Проверка каталога Terraform Foundation
-- name: Проверить каталог Terraform Foundation
+# Проверка каталога Terraform Main
+- name: Проверить каталог Terraform Main
   ansible.builtin.stat:
     path: "{{ ycr_terraform_dir }}"
   register: ycr_terraform_dir_stat
 
-- name: Проверить корректность каталога Terraform Foundation
+- name: Проверить корректность каталога Terraform Main
   ansible.builtin.assert:
     that:
       - ycr_terraform_dir_stat.stat.exists
       - ycr_terraform_dir_stat.stat.isdir
-    fail_msg: "Каталог Terraform Foundation не найден: {{ ycr_terraform_dir }}"
+    fail_msg: "Каталог Terraform Main не найден: {{ ycr_terraform_dir }}"
 
 # Получение выходных параметров Terraform
-- name: Получить выходные параметры Terraform Foundation
+- name: Получить выходные параметры Terraform Main
   ansible.builtin.command:
     argv:
       - "{{ ycr_terraform_binary }}"
@@ -34,7 +34,7 @@
     that:
       - ycr_terraform_output_names.lockbox_secret_id in ycr_terraform_outputs
       - ycr_terraform_output_names.key_metadata in ycr_terraform_outputs
-    fail_msg: "В Terraform Foundation отсутствуют необходимые outputs для YCR."
+    fail_msg: "В Terraform Main отсутствуют необходимые outputs для YCR."
 
 # Извлечение метаданных ключа и идентификатора Lockbox
 - name: Извлечь параметры авторизации YCR
