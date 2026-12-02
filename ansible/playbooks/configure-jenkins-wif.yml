@@ -12,7 +12,6 @@
     wif_main_backend: "{{ wif_main_root }}/backend.hcl"
     wif_jwks_file: "{{ wif_main_root }}/.generated/cluster-jwks.json"
 
-    wif_identity_runner: "{{ wif_infra_root }}/bootstrap/jenkins-identity/terraform.sh"
 
     wif_namespace: jenkins
     wif_service_account: jenkins-infra
@@ -57,14 +56,37 @@
           - wif_aws_credentials_stat.stat.isreg
         fail_msg: "Не найден файл AWS credentials для доступа к Main Terraform State."
 
-    - name: Получение идентификатора IAM-сервисного аккаунта Jenkins
+    - name: Получение идентификатора Jenkins Service Account из Main Terraform State
       ansible.builtin.command:
         argv:
-          - "{{ wif_identity_runner }}"
+          - terraform
+          - "-chdir={{ wif_main_root }}"
           - output
           - -raw
           - jenkins_service_account_id
+      environment:
+        AWS_PROFILE: default
+        AWS_SHARED_CREDENTIALS_FILE: "{{ wif_aws_credentials }}"
+        AWS_SDK_LOAD_CONFIG: "1"
+        AWS_EC2_METADATA_DISABLED: "true"
       register: wif_sa_id
+      changed_when: false
+      no_log: true
+
+    - name: Получение идентификатора Terraform Service Account из Main Terraform State
+      ansible.builtin.command:
+        argv:
+          - terraform
+          - "-chdir={{ wif_main_root }}"
+          - output
+          - -raw
+          - terraform_service_account_id
+      environment:
+        AWS_PROFILE: default
+        AWS_SHARED_CREDENTIALS_FILE: "{{ wif_aws_credentials }}"
+        AWS_SDK_LOAD_CONFIG: "1"
+        AWS_EC2_METADATA_DISABLED: "true"
+      register: wif_terraform_sa_id
       changed_when: false
       no_log: true
 
@@ -127,8 +149,10 @@
         that:
           - wif_main_vars.foundation.main_state_bucket_name is defined
           - wif_main_vars.foundation.main_state_bucket_name | length > 0
-          - wif_main_vars.foundation.jenkins_service_account_id is defined
-          - wif_main_vars.foundation.jenkins_service_account_id == wif_sa_id.stdout
+          - wif_main_vars.jenkins_identity.identity_folder_name is defined
+          - wif_main_vars.jenkins_identity.service_account_name is defined
+          - wif_sa_id.stdout | length > 0
+          - wif_terraform_sa_id.stdout | length > 0
           - wif_main_vars.foundation.kubernetes_oidc_audience is defined
           - wif_main_vars.foundation.kubernetes_oidc_audience == 'ycaud'
           - wif_main_vars.foundation.default_zone is defined
@@ -252,6 +276,7 @@
               app.kubernetes.io/managed-by: ansible
           data:
             YC_SERVICE_ACCOUNT_ID: "{{ wif_sa_id.stdout }}"
+            YC_TERRAFORM_SERVICE_ACCOUNT_ID: "{{ wif_terraform_sa_id.stdout }}"
             YC_CLOUD_ID: "{{ wif_personal_values.cloud_id }}"
             YC_FOLDER_ID: "{{ wif_personal_values.folder_id }}"
             YC_ZONE: "{{ wif_main_vars.foundation.default_zone }}"
